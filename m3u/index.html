@@ -23,7 +23,7 @@ textarea{font:11px/1.35 ui-monospace,monospace;height:180px}
 button{background:#2b5cd6;color:#fff;border:0;border-radius:9px;padding:10px 12px;font-size:14px;font-weight:600;cursor:pointer}
 button.g{background:#16a34a}button.r{background:#dc2626}button.o{background:#334c80}
 button:disabled{opacity:.5}
-.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:center;margin-top:8px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;margin-top:8px}
 .stats div{background:#0f1a33;border-radius:8px;padding:6px 2px}
 .stats b{display:block;font-size:16px;color:#ffd166}
 .stats span{font-size:10px;color:#9fb3d9}
@@ -35,24 +35,32 @@ button:disabled{opacity:.5}
 #inst{display:none;width:100%;margin-bottom:10px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0f1a33;border:1px solid #34d399;color:#e8eefc;padding:9px 14px;border-radius:10px;font-size:13px;z-index:9}
 a{color:#7cb6ff}
+.cats button{padding:7px 6px;font-size:12px}.cats button.on{background:#ffd166;color:#13213f}
+.it{display:flex;gap:8px;align-items:center;padding:7px 2px;border-top:1px solid #2c4478;font-size:13px}
+.it img{width:28px;height:28px;object-fit:contain;border-radius:4px;background:#0f1a33;flex:none}
+.it span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.it small{display:block;color:#9fb3d9;font-size:10px}
+.it button{padding:5px 8px;font-size:12px;flex:none}
 </style>
 </head>
 <body>
 <button id="inst" class="g">📲 Installer l'application sur le téléphone</button>
 <h1>🧲 Générateur M3U</h1>
-<div class="sub">Colle l'adresse d'une page (dossier « Index of / » ou page web). L'appli parcourt les dossiers, relève les vidéos, musiques et liens de flux (m3u, m3u8, mpd, rtmp…) et écrit la playlist dans le format de ton choix.</div>
+<div class="sub">Colle une ou plusieurs adresses (une par ligne) : dossiers « Index of / », pages web, listes M3U/M3U8/PLS. L'appli trie tout en 📺 Télé, 📻 Radio, 🎬 Vidéos et 🎵 Musique, écrit la playlist et réunit tout dans <b>ta bibliothèque</b>, lisible ici même.</div>
+<div class="row" style="margin-bottom:10px"><button id="tabG" class="o">🧲 Générer</button><button id="tabL" class="o">📚 Ma bibliothèque <span id="libN"></span></button></div>
+<div id="pG">
 
 <div class="card">
-  <label for="url">Adresse du dossier web</label>
-  <input id="url" type="url" inputmode="url" placeholder="https://exemple.com/videos/" autocomplete="off">
+  <label for="url">Adresses (une par ligne)</label>
+  <textarea id="url" style="height:80px;font:13px/1.4 system-ui" inputmode="url" placeholder="https://exemple.com/videos/&#10;https://exemple.org/liste-tv.m3u&#10;https://exemple.net/radios.m3u" autocomplete="off"></textarea>
   <div class="row">
     <div><label for="depth">Profondeur (sous-dossiers)</label><input id="depth" type="number" min="0" max="15" value="5"></div>
     <div><label for="name">Nom de la playlist</label><input id="name" type="text" placeholder="auto"></div>
   </div>
   <div class="row" style="margin-top:4px">
-    <label class="chk"><input type="checkbox" id="tV" checked> 🎬 Vidéos</label>
-    <label class="chk"><input type="checkbox" id="tA" checked> 🎵 Audio</label>
-    <label class="chk"><input type="checkbox" id="tS" checked> 📡 Flux &amp; listes (m3u, m3u8, mpd…)</label>
+    <label class="chk"><input type="checkbox" id="kT" checked> 📺 Télé</label>
+    <label class="chk"><input type="checkbox" id="kR" checked> 📻 Radio</label>
+    <label class="chk"><input type="checkbox" id="kV" checked> 🎬 Vidéos</label>
+    <label class="chk"><input type="checkbox" id="kM" checked> 🎵 Musique</label>
     <label class="chk"><input type="checkbox" id="tG" checked> Groupes par dossier</label>
   </div>
   <div class="row" style="margin-top:8px">
@@ -60,10 +68,11 @@ a{color:#7cb6ff}
     <button id="stop" class="r" disabled>⏹ Arrêter</button>
   </div>
   <div class="stats">
-    <div><b id="sD">0</b><span>dossiers</span></div>
-    <div><b id="sV">0</b><span>vidéos</span></div>
-    <div><b id="sA">0</b><span>audio</span></div>
-    <div><b id="sS">0</b><span>flux</span></div>
+    <div><b id="sT">0</b><span>📺 télé</span></div>
+    <div><b id="sR">0</b><span>📻 radio</span></div>
+    <div><b id="sV">0</b><span>🎬 vidéos</span></div>
+    <div><b id="sM">0</b><span>🎵 musique</span></div>
+    <div><b id="sD">0</b><span>pages</span></div>
     <div><b id="sE">0</b><span>erreurs</span></div>
   </div>
   <div id="log"></div>
@@ -88,6 +97,24 @@ a{color:#7cb6ff}
 <div class="card">
   <label>Mes playlists générées</label>
   <div id="hist"><div><span style="color:#9fb3d9">Aucune pour l'instant.</span></div></div>
+</div>
+</div>
+<div id="pL" style="display:none">
+  <div class="card" id="plw" style="display:none;padding:8px">
+    <video id="pv" controls playsinline style="width:100%;max-height:240px;background:#000;border-radius:8px"></video>
+    <div class="row" style="margin-top:6px"><b id="pn" style="flex:3;font-size:13px"></b><button id="pvlc" class="o" style="flex:none">▶ VLC</button><button id="px" class="r" style="flex:none">✕</button></div>
+    <div id="pmsg" style="font-size:12px;color:#fbbf24"></div>
+  </div>
+  <div class="card">
+    <div class="row cats" id="cats"></div>
+    <input id="lq" type="text" placeholder="🔎 Rechercher dans ma bibliothèque" style="margin-top:8px">
+    <div id="lst" style="margin-top:6px"></div>
+  </div>
+  <div class="card">
+    <label>Exporter toute la bibliothèque (un seul fichier, tout réuni)</label>
+    <div class="row"><button id="lDl" class="g">💾 Télécharger</button><button id="lSh" class="o">📤 Partager</button></div>
+    <div class="row" style="margin-top:8px"><button id="lRc" class="o">📺 Envoyer à Res·CUE</button><button id="lClr" class="r">🗑 Vider</button></div>
+  </div>
 </div>
 
 <script>
@@ -124,6 +151,36 @@ a{color:#7cb6ff}
     throw new Error(last);
   }
 
+  // Lit une liste M3U / PLS (entrées avec nom, groupe, logo)
+  const attr = (l, k) => { const m = l.match(new RegExp(k + '="([^"]*)"', 'i')); return m ? m[1] : ''; };
+  function parsePl(t, base) {
+    const E = [];
+    if (/^\s*\[playlist\]/i.test(t)) { const F = {}, T = {}; t.split(/\r?\n/).forEach(l => { let m = l.match(/^File(\d+)=(.+)$/i); if (m) F[m[1]] = m[2].trim(); m = l.match(/^Title(\d+)=(.+)$/i); if (m) T[m[1]] = m[2].trim(); }); Object.keys(F).forEach(k => E.push({u: F[k], n: T[k] || '', g: '', logo: '', pl: 'pls'})); return E; }
+    let inf = null;
+    t.split(/\r?\n/).forEach(l => { l = l.trim(); if (!l) return;
+      if (l.startsWith('#EXTINF')) inf = l;
+      else if (!l.startsWith('#')) { let u; try { u = new URL(l, base).href; } catch (e) { inf = null; return; }
+        const i = inf || ''; E.push({u, n: i ? i.replace(/^#EXTINF[^,]*,/, '').trim() : '', g: attr(i, 'group-title'), logo: attr(i, 'tvg-logo'), radio: /radio="?true|tvg-type="?radio/i.test(i), pl: 'm3u'}); inf = null; } });
+    return E;
+  }
+  const isHls = t => /#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE)/.test(t);
+  const isPl = t => /^\s*(#EXTM3U|\[playlist\])/i.test(t) || (/#EXTINF/.test(t) && !/<html/i.test(t));
+  // Classe chaque lien : tv / radio / video / music
+  const RADIO_RX = /radio|\bfm\b|webradio|icecast|shoutcast|;stream|\/listen|\.pls(\?|$)|:8000\b|:8080\/(stream|live)/i;
+  function cat(f) {
+    const e = ext(f.u), txt = (f.g || '') + ' ' + (f.n || '') + ' ' + f.u;
+    if (f.from === 'pl') {
+      if (f.radio || AUD.includes(e) || /radio|\bfm\b|webradio/i.test((f.g || '') + ' ' + (f.n || '')) || /icecast|shoutcast|;stream|\/listen\b/i.test(f.u)) return 'radio';
+      if (VID.includes(e) && e !== 'ts') return 'video';
+      return 'tv';
+    }
+    if (f.t === 'v') return 'video';
+    if (f.t === 'a') return 'music';
+    if (['pls', 'xspf', 'asx'].includes(e) || /^mms/i.test(f.u) || RADIO_RX.test(txt)) return 'radio';
+    return 'tv';
+  }
+  const CAT = {tv: '📺 Télé', radio: '📻 Radio', video: '🎬 Vidéos', music: '🎵 Musique'};
+
   // Lit les liens d'une page « Index of »
   function parse(html, base) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -155,25 +212,32 @@ a{color:#7cb6ff}
 
   let ctrl = null, cur = null;
   async function run() {
-    const start = fixU($('url').value);
-    if (!start) { toast('Adresse invalide'); return; }
+    const starts = [...new Set($('url').value.split(/[\s,]+/).map(fixU).filter(Boolean))];
+    if (!starts.length) { toast('Adresse invalide'); return; }
+    const start = starts[0];
     const maxD = Math.max(0, Math.min(15, +$('depth').value || 0));
-    const wantV = $('tV').checked, wantA = $('tA').checked, wantS = $('tS').checked, grp = $('tG').checked;
-    if (!wantV && !wantA && !wantS) { toast('Coche au moins un type'); return; }
+    const want = {tv: $('kT').checked, radio: $('kR').checked, video: $('kV').checked, music: $('kM').checked}, grp = $('tG').checked;
+    if (!Object.values(want).some(Boolean)) { toast('Coche au moins un type'); return; }
     ctrl = new AbortController(); const sig = ctrl.signal;
     $('go').disabled = true; $('stop').disabled = false; $('log').innerHTML = ''; $('res').style.display = 'none';
-    const st = {d: 0, v: 0, a: 0, s: 0, e: 0}; const show = () => { $('sS').textContent = st.s; $('sD').textContent = st.d; $('sV').textContent = st.v; $('sA').textContent = st.a; $('sE').textContent = st.e; }; show();
+    const st = {d: 0, tv: 0, radio: 0, video: 0, music: 0, e: 0}; const show = () => { $('sT').textContent = st.tv; $('sR').textContent = st.radio; $('sV').textContent = st.video; $('sM').textContent = st.music; $('sD').textContent = st.d; $('sE').textContent = st.e; }; show();
     const visited = new Set(), out = [], seenF = new Set();
-    let queue = [{u: start, d: 0}];
+    let queue = starts.map(u => ({u, d: 0}));
     const root = new URL(start);
-    log('Départ : ' + start);
+    log('Départ : ' + starts.length + ' adresse' + (starts.length > 1 ? 's' : ''));
+    const keep = f => { if (seenF.has(f.u)) return; seenF.add(f.u); f.c = cat(f); if (!want[f.c]) return; out.push(f); st[f.c]++; };
     const work = async () => {
       while (queue.length && !sig.aborted) {
         const it = queue.shift(); if (visited.has(it.u)) continue; visited.add(it.u);
         try {
-          const p = await getPage(it.u, sig); const r = parse(p.html, p.url);
-          st.d++;
-          r.files.forEach(f => { if (seenF.has(f.u)) return; seenF.add(f.u); if ((f.t === 'v' && wantV) || (f.t === 'a' && wantA) || (f.t === 's' && wantS)) { out.push({...f, dir: p.url}); st[f.t]++; } });
+          const p = await getPage(it.u, sig); st.d++;
+          if (isHls(p.html)) { keep({u: it.u, t: 's', dir: p.url}); log('✓ flux direct : ' + dec(it.u), 'ok'); show(); continue; }
+          if (isPl(p.html)) { const L = parsePl(p.html, p.url); L.forEach(x => keep({...x, from: 'pl', dir: p.url})); log('✓ liste ' + dec(new URL(p.url).pathname) + ' — ' + L.length + ' liens', 'ok'); show(); continue; }
+          const r = parse(p.html, p.url);
+          r.files.forEach(f => { const e = ext(f.u);
+            // une liste trouvée sur une page est ouverte et son contenu importé
+            if (f.t === 's' && ['m3u', 'pls'].includes(e) && it.d < maxD && !visited.has(f.u)) { queue.push({u: f.u, d: it.d + 1}); return; }
+            keep({...f, dir: p.url}); });
           if (it.d < maxD) r.dirs.forEach(d => { if (!visited.has(d)) queue.push({u: d, d: it.d + 1}); });
           if (r.files.length || r.dirs.length) log('✓ ' + dec(new URL(p.url).pathname) + ' — ' + r.files.length + ' fichiers, ' + r.dirs.length + ' dossiers', 'ok');
           else log('… ' + dec(new URL(p.url).pathname) + ' : aucun lien média ou dossier trouvé');
@@ -186,28 +250,33 @@ a{color:#7cb6ff}
     $('go').disabled = false; $('stop').disabled = true;
     if (!out.length) { log(sig.aborted ? 'Arrêté.' : 'Aucun lien vidéo, audio ou flux trouvé.', 'e'); toast('Aucun fichier trouvé'); return; }
     out.sort((x, y) => x.u.localeCompare(y.u, undefined, {numeric: true}));
+    const order = {tv: 0, radio: 1, video: 2, music: 3};
+    out.sort((x, y) => order[x.c] - order[y.c]);
     const E = out.map(f => {
-      let name = clean((f.u.split('?')[0].split('/').filter(Boolean).pop()) || f.u).replace(/\.[a-z0-9]{1,5}$/i, '');
-      if (/^(index|playlist|master|chunklist|live|stream|mono|tracks-[^/]*)$/i.test(name)) { const ps = f.u.split('?')[0].split('/').filter(Boolean); name = clean(ps[ps.length - 2] || name) + ' – ' + name; }
-      const g = f.t === 's' ? '📡 Flux' : grp ? clean(dec(new URL(f.dir).pathname).split('/').filter(Boolean).pop() || root.hostname) : '';
-      return {n: name, u: f.u, g, t: f.t};
+      let name = f.n;
+      if (!name) { name = clean((f.u.split('?')[0].split('/').filter(Boolean).pop()) || f.u).replace(/\.[a-z0-9]{1,5}$/i, '');
+        if (/^(index|playlist|master|chunklist|live|stream|mono|tracks-[^/]*)$/i.test(name)) { const ps = f.u.split('?')[0].split('/').filter(Boolean); name = clean(ps[ps.length - 2] || name) + ' – ' + name; } }
+      const sub = f.from === 'pl' ? (f.g || '') : (grp && f.t !== 's' ? clean(dec(new URL(f.dir).pathname).split('/').filter(Boolean).pop() || new URL(f.dir).hostname) : '');
+      const dup = sub && CAT[f.c].toLowerCase().includes(sub.toLowerCase().replace(/s$/, ''));
+      return {n: name, u: f.u, g: CAT[f.c] + (grp && sub && !dup ? ' · ' + sub : ''), c: f.c, logo: f.logo || ''};
     });
+    libAdd(E);
     const m = fmtOut(E, 'm3u');
     const nm = ($('name').value.trim() || clean(dec(root.pathname).split('/').filter(Boolean).pop() || root.hostname));
     cur = {n: nm, m3u: m, E, c: out.length, src: start, at: Date.now()};
     $('out').value = fmtOut(E, $('fmt').value); $('nb').textContent = out.length; $('res').style.display = 'block';
     const A = H.get().filter(x => x.src !== start); A.unshift({...cur, E: undefined}); H.set(A.slice(0, 20)); hist();
-    log('Terminé : ' + out.length + ' fichiers.', 'ok'); toast('✅ Playlist prête : ' + out.length + ' fichiers');
+    log('Terminé : ' + out.length + ' liens (ajoutés à ta bibliothèque).', 'ok'); toast('✅ ' + out.length + ' liens · ajoutés à ta bibliothèque');
     $('res').scrollIntoView({behavior: 'smooth'});
   }
 
   const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const fromM3u = t => { const E = []; let inf = null; t.split(/\r?\n/).forEach(l => { l = l.trim(); if (l.startsWith('#EXTINF')) inf = l; else if (l && !l.startsWith('#')) { const g = (inf && inf.match(/group-title="([^"]*)"/)) || []; E.push({n: inf ? inf.split(',').slice(1).join(',') : l, u: l, g: g[1] || ''}); inf = null; } }); return E; };
   function fmtOut(E, f) {
-    if (f === 'm3u' || f === 'm3u8') return '#EXTM3U\n' + E.map(x => '#EXTINF:-1' + (x.g ? ' group-title="' + x.g.replace(/"/g, '') + '"' : '') + ',' + x.n + '\n' + x.u).join('\n') + '\n';
+    if (f === 'm3u' || f === 'm3u8') return '#EXTM3U\n' + E.map(x => '#EXTINF:-1' + (x.c === 'radio' ? ' radio="true"' : '') + (x.logo ? ' tvg-logo="' + x.logo.replace(/"/g, '') + '"' : '') + (x.g ? ' group-title="' + x.g.replace(/"/g, '') + '"' : '') + ',' + x.n + '\n' + x.u).join('\n') + '\n';
     if (f === 'pls') return '[playlist]\n' + E.map((x, i) => `File${i + 1}=${x.u}\nTitle${i + 1}=${x.n}\nLength${i + 1}=-1`).join('\n') + `\nNumberOfEntries=${E.length}\nVersion=2\n`;
     if (f === 'xspf') return '<?xml version="1.0" encoding="UTF-8"?>\n<playlist version="1" xmlns="http://xspf.org/ns/0/">\n<trackList>\n' + E.map(x => `<track><location>${xe(x.u)}</location><title>${xe(x.n)}</title>${x.g ? `<album>${xe(x.g)}</album>` : ''}</track>`).join('\n') + '\n</trackList>\n</playlist>\n';
-    if (f === 'json') return JSON.stringify(E.map(x => ({name: x.n, url: x.u, group: x.g})), null, 1);
+    if (f === 'json') return JSON.stringify(E.map(x => ({name: x.n, url: x.u, group: x.g, type: x.c || '', logo: x.logo || ''})), null, 1);
     return E.map(x => x.u).join('\n') + '\n';
   }
   const MIME = {m3u: 'audio/x-mpegurl', m3u8: 'application/vnd.apple.mpegurl', pls: 'audio/x-scpls', xspf: 'application/xspf+xml', txt: 'text/plain', json: 'application/json'};
@@ -235,9 +304,57 @@ a{color:#7cb6ff}
       el.appendChild(d); });
   }
 
+  // ===== Bibliothèque unique : tout réuni (télé, radio, vidéos, musique) + lecteur intégré =====
+  const LIB = {get: () => { try { return JSON.parse(localStorage.getItem('rcLib') || '[]'); } catch (e) { return []; } }, set: v => { try { localStorage.setItem('rcLib', JSON.stringify(v)); return true; } catch (e) { toast('Mémoire pleine : vide une partie de la bibliothèque'); return false; } }};
+  function libAdd(E) { const L = LIB.get(), have = new Set(L.map(x => x.u)); let n = 0; E.forEach(x => { if (!have.has(x.u)) { have.add(x.u); L.push(x); n++; } }); LIB.set(L); libCount(); return n; }
+  const libCount = () => { const n = LIB.get().length; $('libN').textContent = n ? '(' + n + ')' : ''; };
+  let lc = 'tv';
+  function libShow() {
+    const L = LIB.get(); const cnt = {tv: 0, radio: 0, video: 0, music: 0}; L.forEach(x => cnt[x.c || 'tv']++);
+    $('cats').innerHTML = Object.keys(CAT).map(k => `<button data-k="${k}" class="${k === lc ? 'on' : 'o'}">${CAT[k]} ${cnt[k]}</button>`).join('');
+    const q = $('lq').value.trim().toLowerCase();
+    const F = L.map((x, i) => ({...x, i})).filter(x => (x.c || 'tv') === lc && (!q || (x.n + ' ' + x.g).toLowerCase().includes(q)));
+    const el = $('lst'); el.innerHTML = F.length ? '' : '<div style="color:#9fb3d9;font-size:12px;padding:8px 0">Rien ici. Génère d\'abord une liste dans 🧲 Générer.</div>';
+    F.slice(0, 300).forEach(x => { const d = document.createElement('div'); d.className = 'it';
+      d.innerHTML = (x.logo ? '<img loading="lazy" referrerpolicy="no-referrer">' : '') + '<span><b></b><small></small></span><button class="g" data-p="1">▶</button><button class="r" data-x="1">✕</button>';
+      if (x.logo) { const im = d.querySelector('img'); im.src = x.logo; im.onerror = () => im.remove(); }
+      d.querySelector('b').textContent = x.n; d.querySelector('small').textContent = x.g;
+      d.querySelector('[data-p]').onclick = () => play(x); d.querySelector('[data-x]').onclick = () => { const A = LIB.get(); A.splice(x.i, 1); LIB.set(A); libCount(); libShow(); };
+      el.appendChild(d); });
+    if (F.length > 300) el.insertAdjacentHTML('beforeend', `<div style="color:#9fb3d9;font-size:12px;padding:6px 0">+ ${F.length - 300} autres : affine avec la recherche.</div>`);
+  }
+  let hls = null, curP = null;
+  const loadHls = () => new Promise(r => { if (window.Hls) return r(window.Hls); const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js'; sc.onload = () => r(window.Hls); sc.onerror = () => r(null); document.head.appendChild(sc); });
+  async function play(x) {
+    curP = x; const v = $('pv'); $('plw').style.display = 'block'; $('pn').textContent = x.n; $('pmsg').textContent = '';
+    if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
+    v.removeAttribute('src'); v.load();
+    $('plw').scrollIntoView({behavior: 'smooth'});
+    if (!/^https?:/i.test(x.u)) { $('pmsg').textContent = 'Ce type de lien (' + x.u.split(':')[0] + ') se lit avec VLC : touche ▶ VLC.'; return; }
+    if (location.protocol === 'https:' && x.u.startsWith('http:')) { $('pmsg').textContent = 'Lien en http : le téléphone bloque sa lecture ici. Touche ▶ VLC pour le lire.'; return; }
+    const e = ext(x.u);
+    if (e === 'm3u8' || (x.c === 'tv' && !VID.includes(e) && !AUD.includes(e))) {
+      if (v.canPlayType('application/vnd.apple.mpegurl')) v.src = x.u;
+      else { const H = await loadHls(); if (H && H.isSupported()) { hls = new H(); hls.loadSource(x.u); hls.attachMedia(v); hls.on(H.Events.ERROR, (ev, d) => { if (d && d.fatal) $('pmsg').textContent = 'Flux indisponible ici pour le moment. Essaie ▶ VLC.'; }); } else v.src = x.u; }
+    } else v.src = x.u;
+    v.play().catch(() => {});
+    v.onerror = () => { if (!hls) $('pmsg').textContent = 'Lecture impossible ici (format ou lien). Essaie ▶ VLC.'; };
+  }
+  $('pvlc').onclick = () => { if (!curP) return; const u = curP.u; location.href = 'intent:' + u + '#Intent;package=org.videolan.vlc;type=' + (curP.c === 'radio' || curP.c === 'music' ? 'audio/*' : 'video/*') + ';S.title=' + encodeURIComponent(curP.n) + ';end'; };
+  $('px').onclick = () => { const v = $('pv'); v.pause(); if (hls) { try { hls.destroy(); } catch (e) {} hls = null; } $('plw').style.display = 'none'; };
+  $('cats').onclick = ev => { const b = ev.target.closest('[data-k]'); if (!b) return; lc = b.dataset.k; libShow(); };
+  let lt; $('lq').oninput = () => { clearTimeout(lt); lt = setTimeout(libShow, 250); };
+  const libP = () => ({n: 'Ma bibliotheque', E: LIB.get(), m3u: fmtOut(LIB.get(), 'm3u'), src: 'rc-lib'});
+  $('lDl').onclick = () => LIB.get().length ? download(libP()) : toast('Bibliothèque vide');
+  $('lSh').onclick = () => LIB.get().length ? share(libP()) : toast('Bibliothèque vide');
+  $('lRc').onclick = () => LIB.get().length ? toRescue(libP()) : toast('Bibliothèque vide');
+  $('lClr').onclick = () => { if (!LIB.get().length) return; if (confirm('Vider toute la bibliothèque ?')) { LIB.set([]); libCount(); libShow(); } };
+  const tab = t => { $('pG').style.display = t === 'G' ? '' : 'none'; $('pL').style.display = t === 'L' ? '' : 'none'; $('tabG').className = t === 'G' ? 'g' : 'o'; $('tabL').className = t === 'L' ? 'g' : 'o'; if (t === 'L') libShow(); };
+  $('tabG').onclick = () => tab('G'); $('tabL').onclick = () => tab('L');
+  tab('G'); libCount();
+
   $('go').onclick = run;
   $('stop').onclick = () => ctrl && ctrl.abort();
-  $('url').addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
   $('fmt').onchange = () => { if (cur) $('out').value = fmtOut(ents(cur), curF()); try { localStorage.setItem('rcGenFmt', curF()); } catch (e) {} };
   try { const sf = localStorage.getItem('rcGenFmt'); if (sf && MIME[sf]) $('fmt').value = sf; } catch (e) {}
   $('dl').onclick = () => cur && download(cur);
@@ -251,7 +368,7 @@ a{color:#7cb6ff}
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); dp = e; $('inst').style.display = 'block'; });
   $('inst').onclick = async () => { if (!dp) return; dp.prompt(); await dp.userChoice; dp = null; $('inst').style.display = 'none'; };
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/m3u/sw.js', {scope: '/m3u/'}).catch(() => {});
-  window.rcGen = {parse};
+  window.rcGen = {parse, parsePl, cat};
 })();
 </script>
 </body>
