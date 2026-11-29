@@ -80,6 +80,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     <label class="chk"><input type="checkbox" id="kM" checked> 🎵 Musique</label>
     <label class="chk"><input type="checkbox" id="tG" checked> Groupes par dossier</label>
   </div>
+  <label class="chk" style="margin-top:8px;display:block"><button id="fBtn" class="o" style="width:100%" type="button">📁 Importer un fichier du téléphone (M3U, M3U8, TXT)</button><input id="fIn" type="file" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain" multiple style="display:none"></label>
   <div class="row" style="margin-top:8px">
     <button id="go">▶️ Générer</button>
     <button id="stop" class="r" disabled>⏹ Arrêter</button>
@@ -464,6 +465,22 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   const tab = t => { $('pG').style.display = t === 'G' ? '' : 'none'; $('pL').style.display = t === 'L' ? '' : 'none'; $('tabG').className = t === 'G' ? 'g' : 'o'; $('tabL').className = t === 'L' ? 'g' : 'o'; if (t === 'L') libShow(); };
   $('tabG').onclick = () => tab('G'); $('tabL').onclick = () => tab('L');
   tab('G'); libReady.then(() => { if ($('pL').style.display !== 'none') libShow(); });
+
+  // Import d'un fichier choisi sur le téléphone : tout son contenu est repris tel quel
+  $('fBtn').onclick = () => $('fIn').click();
+  $('fIn').onchange = async () => {
+    const F = [...$('fIn').files]; if (!F.length) return; let E = [];
+    for (const f of F) { const t = await f.text(); let L = parsePl(t, location.href);
+      if (!L.length) L = (t.match(RAW) || []).map(u => ({u, n: '', g: '', logo: ''}));
+      L.forEach(x => { const c = cat({...x, from: 'pl'}); let n = x.n || clean(x.u.split('?')[0].split('/').filter(Boolean).pop() || x.u);
+        E.push({n, u: x.u, g: CAT[c] + (x.g ? ' · ' + x.g : ''), c, logo: x.logo || ''}); }); }
+    $('fIn').value = ''; if (!E.length) { toast('Aucun lien trouvé dans ce fichier'); return; }
+    const nm = F[0].name.replace(/\.[^.]+$/, ''), src = 'fichier:' + F.map(f => f.name).join('+');
+    const m = fmtOut(E, 'm3u'); cur = {n: nm, m3u: m, E, c: E.length, src, at: Date.now()};
+    libAdd(E); $('out').value = fmtOut(E, $('fmt').value); $('nb').textContent = E.length; $('res').style.display = 'block';
+    const A = H.get().filter(x => x.src !== src); A.unshift(cur); try { await IDB.set('h:' + src, m); } catch (e) {} H.set(A.slice(0, 20)); hist();
+    toast('✅ ' + E.length + ' liens importés — touche « 📺 Envoyer à Res·CUE »'); $('res').scrollIntoView({behavior: 'smooth'});
+  };
 
   $('go').onclick = run;
   $('stop').onclick = () => ctrl && ctrl.abort();
