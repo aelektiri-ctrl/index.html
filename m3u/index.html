@@ -158,7 +158,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
 
   // Récupère une page : d'abord en direct, sinon via le relais (règle le problème de connexion/CORS/http)
   async function getPage(u, signal) {
-    if (location.protocol === 'https:' && u.startsWith('https:')) {
+    if ((location.protocol === 'https:' && u.startsWith('https:')) || u.startsWith(location.origin + '/')) {
       try { const r = await fetch(u, {signal}); if (r.ok) return {html: await r.text(), url: r.url || u}; } catch (e) { if (signal.aborted) throw e; }
     }
     let last = '';
@@ -182,7 +182,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     t.split(/\r?\n/).forEach(l => { l = l.trim(); if (!l) return;
       if (l.startsWith('#EXTINF')) inf = l;
       else if (!l.startsWith('#')) { let u; try { u = new URL(l, base).href; } catch (e) { inf = null; return; }
-        const i = inf || ''; E.push({u, n: i ? i.replace(/^#EXTINF[^,]*,/, '').trim() : '', g: attr(i, 'group-title'), logo: attr(i, 'tvg-logo'), radio: /radio="?true|tvg-type="?radio/i.test(i), pl: 'm3u'}); inf = null; } });
+        const i = inf || ''; E.push({u, n: i ? i.replace(/^#EXTINF:?/i, '').replace(/[\w-]+="[^"]*"/g, '').replace(/^\s*-?\d+(\.\d+)?/, '').replace(/^[\s,]+/, '').trim() : '', g: attr(i, 'group-title'), logo: attr(i, 'tvg-logo'), radio: /radio="?true|tvg-type="?radio/i.test(i), pl: 'm3u'}); inf = null; } });
     return E;
   }
   const isHls = t => /#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE)/.test(t);
@@ -300,7 +300,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   }
 
   const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const fromM3u = t => { const E = []; let inf = null; t.split(/\r?\n/).forEach(l => { l = l.trim(); if (l.startsWith('#EXTINF')) inf = l; else if (l && !l.startsWith('#')) { const g = (inf && inf.match(/group-title="([^"]*)"/)) || []; E.push({n: inf ? inf.split(',').slice(1).join(',') : l, u: l, g: g[1] || ''}); inf = null; } }); return E; };
+  const fromM3u = t => { const E = []; let inf = null; t.split(/\r?\n/).forEach(l => { l = l.trim(); if (l.startsWith('#EXTINF')) inf = l; else if (l && !l.startsWith('#')) { const g = (inf && inf.match(/group-title="([^"]*)"/)) || []; E.push({n: inf ? inf.replace(/^#EXTINF:?/i, '').replace(/[\w-]+="[^"]*"/g, '').replace(/^\s*-?\d+(\.\d+)?/, '').replace(/^[\s,]+/, '').trim() : l, u: l, g: g[1] || ''}); inf = null; } }); return E; };
   function fmtOut(E, f) {
     if (f === 'm3u' || f === 'm3u8') return '#EXTM3U\n' + E.map(x => '#EXTINF:-1' + (x.c === 'radio' ? ' radio="true"' : '') + (x.logo ? ' tvg-logo="' + x.logo.replace(/"/g, '') + '"' : '') + (x.g ? ' group-title="' + x.g.replace(/"/g, '') + '"' : '') + ',' + x.n + '\n' + x.u).join('\n') + '\n';
     if (f === 'pls') return '[playlist]\n' + E.map((x, i) => `File${i + 1}=${x.u}\nTitle${i + 1}=${x.n}\nLength${i + 1}=-1`).join('\n') + `\nNumberOfEntries=${E.length}\nVersion=2\n`;
@@ -344,7 +344,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   const IP = 'https://iptv-org.github.io/iptv/';
   const PRE = [
     ['⭐ Mes listes Res·CUE', 'rcmy:all'],
-    ['🇫🇷 Télé France (Res·CUE)', '[tv] ' + location.origin + '/fr-free.m3u'], ['🇫🇷 Télé France (index ouvert)', '[tv] ' + IP + 'countries/fr.m3u'],
+    ['🇫🇷 Ma liste France (203, auditée)', '[tv] ' + location.origin + '/fr-plus.m3u'], ['🇫🇷 Télé France (Res·CUE)', '[tv] ' + location.origin + '/fr-free.m3u'], ['🇫🇷 Télé France (index ouvert)', '[tv] ' + IP + 'countries/fr.m3u'],
     ['⚽ Sport gratuit', '[tv] ' + location.origin + '/sport-free.m3u'], ['🏟️ Sport monde', '[tv] ' + IP + 'categories/sports.m3u'],
     ['🎬 Films 24h/24', '[tv] ' + IP + 'categories/movies.m3u'], ['📺 Séries 24h/24', '[tv] ' + IP + 'categories/series.m3u'], ['🎞️ Classiques', '[tv] ' + IP + 'categories/classic.m3u'],
     ['😂 Comédie', '[tv] ' + IP + 'categories/comedy.m3u'], ['🎨 Dessins animés', '[tv] ' + IP + 'categories/animation.m3u'], ['👨‍👩‍👧 Famille', '[tv] ' + IP + 'categories/family.m3u'],
