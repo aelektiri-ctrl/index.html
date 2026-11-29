@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Générateur M3U</title>
+<meta name="theme-color" content="#1b2d52">
+<link rel="manifest" href="/m3u/manifest.webmanifest">
+<link rel="icon" href="/m3u/icon-192.png">
+<link rel="apple-touch-icon" href="/m3u/icon-192.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#13213f;color:#e8eefc;padding:12px 12px 40px}
+h1{font-size:18px;margin:4px 0 2px;color:#ffd166}
+.sub{color:#9fb3d9;font-size:12px;margin-bottom:10px}
+.card{background:#1b2d52;border:1px solid #2c4478;border-radius:12px;padding:12px;margin-bottom:10px}
+label{display:block;font-size:12px;color:#9fb3d9;margin:8px 0 4px}
+input[type=url],input[type=text],input[type=number],textarea{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;border-radius:8px;padding:9px;font-size:14px}
+textarea{font:11px/1.35 ui-monospace,monospace;height:180px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1}
+.chk{display:flex;gap:6px;align-items:center;font-size:13px;margin:6px 0;flex:none}
+button{background:#2b5cd6;color:#fff;border:0;border-radius:9px;padding:10px 12px;font-size:14px;font-weight:600;cursor:pointer}
+button.g{background:#16a34a}button.r{background:#dc2626}button.o{background:#334c80}
+button:disabled{opacity:.5}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center;margin-top:8px}
+.stats div{background:#0f1a33;border-radius:8px;padding:6px 2px}
+.stats b{display:block;font-size:16px;color:#ffd166}
+.stats span{font-size:10px;color:#9fb3d9}
+#log{max-height:150px;overflow:auto;font:11px/1.35 ui-monospace,monospace;color:#9fb3d9;margin-top:8px;white-space:pre-wrap}
+#log .e{color:#f87171}#log .ok{color:#34d399}
+#hist div{display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #2c4478;font-size:12px}
+#hist div span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hist button{padding:5px 8px;font-size:12px;flex:none}
+#inst{display:none;width:100%;margin-bottom:10px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0f1a33;border:1px solid #34d399;color:#e8eefc;padding:9px 14px;border-radius:10px;font-size:13px;z-index:9}
+a{color:#7cb6ff}
+</style>
+</head>
+<body>
+<button id="inst" class="g">📲 Installer l'application sur le téléphone</button>
+<h1>🧲 Générateur M3U</h1>
+<div class="sub">Colle l'adresse d'une page « Index of / » (dossier web ouvert). L'appli parcourt les dossiers et crée une playlist M3U avec les vidéos et musiques trouvées.</div>
+
+<div class="card">
+  <label for="url">Adresse du dossier web</label>
+  <input id="url" type="url" inputmode="url" placeholder="https://exemple.com/videos/" autocomplete="off">
+  <div class="row">
+    <div><label for="depth">Profondeur (sous-dossiers)</label><input id="depth" type="number" min="0" max="15" value="5"></div>
+    <div><label for="name">Nom de la playlist</label><input id="name" type="text" placeholder="auto"></div>
+  </div>
+  <div class="row" style="margin-top:4px">
+    <label class="chk"><input type="checkbox" id="tV" checked> 🎬 Vidéos</label>
+    <label class="chk"><input type="checkbox" id="tA" checked> 🎵 Audio</label>
+    <label class="chk"><input type="checkbox" id="tG" checked> Groupes par dossier</label>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button id="go">▶️ Générer</button>
+    <button id="stop" class="r" disabled>⏹ Arrêter</button>
+  </div>
+  <div class="stats">
+    <div><b id="sD">0</b><span>dossiers</span></div>
+    <div><b id="sV">0</b><span>vidéos</span></div>
+    <div><b id="sA">0</b><span>audio</span></div>
+    <div><b id="sE">0</b><span>erreurs</span></div>
+  </div>
+  <div id="log"></div>
+</div>
+
+<div class="card" id="res" style="display:none">
+  <label>Playlist générée (<span id="nb">0</span> fichiers)</label>
+  <textarea id="out" readonly></textarea>
+  <div class="row" style="margin-top:8px">
+    <button id="dl" class="g">💾 Télécharger .m3u</button>
+    <button id="cp" class="o">📋 Copier</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button id="sh" class="o">📤 Partager (VLC…)</button>
+    <button id="rc" class="o">📺 Ajouter à Res·CUE</button>
+  </div>
+</div>
+
+<div class="card">
+  <label>Mes playlists générées</label>
+  <div id="hist"><div><span style="color:#9fb3d9">Aucune pour l'instant.</span></div></div>
+</div>
+
+<script>
+(() => {
+  const RELAY = 'https://xkdratxyithahksnstdq.supabase.co/functions/v1/rc-m3u?u=';
+  const VID = 'mp4 mkv avi mov wmv flv webm m4v mpg mpeg ts m2ts mts 3gp ogv vob divx xvid rmvb f4v'.split(' ');
+  const AUD = 'mp3 flac wav aac m4a ogg oga opus wma alac aiff ape mka'.split(' ');
+  const $ = id => document.getElementById(id);
+  const toast = m => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); };
+  const log = (m, c) => { const d = document.createElement('div'); if (c) d.className = c; d.textContent = m; $('log').appendChild(d); $('log').scrollTop = 1e9; };
+  const fixU = u => { u = (u || '').trim(); if (u && !/^https?:\/\//i.test(u)) u = 'http://' + u; try { return new URL(u).href; } catch (e) { return ''; } };
+  const ext = n => { const p = n.split('?')[0].split('#')[0]; const i = p.lastIndexOf('.'); return i < 0 ? '' : p.slice(i + 1).toLowerCase(); };
+  const dec = s => { try { return decodeURIComponent(s); } catch (e) { return s; } };
+  const clean = s => dec(s).replace(/\/$/, '').replace(/[_]+/g, ' ').trim();
+  const H = {get: () => { try { return JSON.parse(localStorage.getItem('rcGenM3U') || '[]'); } catch (e) { return []; } }, set: v => { try { localStorage.setItem('rcGenM3U', JSON.stringify(v)); } catch (e) { toast('Mémoire pleine : supprime une ancienne playlist'); } }};
+
+  // Récupère une page : d'abord en direct, sinon via le relais (règle le problème de connexion/CORS/http)
+  async function getPage(u, signal) {
+    if (location.protocol === 'https:' && u.startsWith('https:')) {
+      try { const r = await fetch(u, {signal}); if (r.ok) return {html: await r.text(), url: r.url || u}; } catch (e) { if (signal.aborted) throw e; }
+    }
+    let last = '';
+    for (let i = 0; i < 2; i++) {
+      try {
+        const r = await fetch(RELAY + encodeURIComponent(u) + (i ? '&ua=b' : ''), {signal});
+        const st = +(r.headers.get('X-Status') || r.status);
+        if (st >= 200 && st < 400) return {html: await r.text(), url: r.headers.get('X-Final-Url') || u};
+        last = 'HTTP ' + st;
+      } catch (e) { if (signal.aborted) throw e; last = 'connexion impossible'; }
+    }
+    throw new Error(last);
+  }
+
+  // Lit les liens d'une page « Index of »
+  function parse(html, base) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const b = new URL(base); if (!b.pathname.endsWith('/') && !/\.[a-z0-9]{1,5}$/i.test(b.pathname)) b.pathname += '/';
+    const basePath = b.pathname.replace(/[^/]*$/, '');
+    const dirs = [], files = [];
+    const seen = new Set();
+    doc.querySelectorAll('a[href]').forEach(a => {
+      const h = (a.getAttribute('href') || '').trim();
+      if (!h || h.startsWith('#') || h.startsWith('?') || /^(javascript|mailto|data):/i.test(h)) return;
+      const t = (a.textContent || '').trim().toLowerCase();
+      if (h === '../' || h === '..' || t.includes('parent directory') || t === '..' || t === '../') return;
+      let x; try { x = new URL(h, b.href); } catch (e) { return; }
+      x.hash = '';
+      if (x.origin !== b.origin) return;
+      if (!x.pathname.startsWith(basePath) || x.pathname === basePath) return;
+      const k = x.href; if (seen.has(k)) return; seen.add(k);
+      if (x.pathname.endsWith('/')) { if (!x.search) dirs.push(x.href); return; }
+      const e = ext(x.pathname);
+      if (VID.includes(e)) files.push({u: x.href, t: 'v'}); else if (AUD.includes(e)) files.push({u: x.href, t: 'a'});
+    });
+    return {dirs, files, title: (doc.title || '').trim()};
+  }
+
+  let ctrl = null, cur = null;
+  async function run() {
+    const start = fixU($('url').value);
+    if (!start) { toast('Adresse invalide'); return; }
+    const maxD = Math.max(0, Math.min(15, +$('depth').value || 0));
+    const wantV = $('tV').checked, wantA = $('tA').checked, grp = $('tG').checked;
+    if (!wantV && !wantA) { toast('Coche Vidéos ou Audio'); return; }
+    ctrl = new AbortController(); const sig = ctrl.signal;
+    $('go').disabled = true; $('stop').disabled = false; $('log').innerHTML = ''; $('res').style.display = 'none';
+    const st = {d: 0, v: 0, a: 0, e: 0}; const show = () => { $('sD').textContent = st.d; $('sV').textContent = st.v; $('sA').textContent = st.a; $('sE').textContent = st.e; }; show();
+    const visited = new Set(), out = [], seenF = new Set();
+    let queue = [{u: start, d: 0}];
+    const root = new URL(start);
+    log('Départ : ' + start);
+    const work = async () => {
+      while (queue.length && !sig.aborted) {
+        const it = queue.shift(); if (visited.has(it.u)) continue; visited.add(it.u);
+        try {
+          const p = await getPage(it.u, sig); const r = parse(p.html, p.url);
+          st.d++;
+          r.files.forEach(f => { if (seenF.has(f.u)) return; seenF.add(f.u); if ((f.t === 'v' && wantV) || (f.t === 'a' && wantA)) { out.push({...f, dir: p.url}); f.t === 'v' ? st.v++ : st.a++; } });
+          if (it.d < maxD) r.dirs.forEach(d => { if (!visited.has(d)) queue.push({u: d, d: it.d + 1}); });
+          if (r.files.length || r.dirs.length) log('✓ ' + dec(new URL(p.url).pathname) + ' — ' + r.files.length + ' fichiers, ' + r.dirs.length + ' dossiers', 'ok');
+          else log('… ' + dec(new URL(p.url).pathname) + ' : aucun lien de dossier trouvé (ce n’est peut-être pas une page « Index of »)');
+        } catch (e) { if (sig.aborted) break; st.e++; log('✗ ' + dec(it.u) + ' : ' + e.message, 'e'); }
+        show();
+        if (visited.size >= 3000) { log('Limite de 3000 dossiers atteinte', 'e'); queue = []; }
+      }
+    };
+    await Promise.all([work(), work(), work(), work()]);
+    $('go').disabled = false; $('stop').disabled = true;
+    if (!out.length) { log(sig.aborted ? 'Arrêté.' : 'Aucun fichier vidéo/audio trouvé.', 'e'); toast('Aucun fichier trouvé'); return; }
+    out.sort((x, y) => x.u.localeCompare(y.u, undefined, {numeric: true}));
+    let m = '#EXTM3U\n';
+    out.forEach(f => {
+      const name = clean(f.u.split('/').pop()).replace(/\.[a-z0-9]{1,5}$/i, '');
+      const g = grp ? clean(dec(new URL(f.dir).pathname).split('/').filter(Boolean).pop() || root.hostname) : '';
+      m += '#EXTINF:-1' + (g ? ' group-title="' + g.replace(/"/g, '') + '"' : '') + ',' + name + '\n' + f.u + '\n';
+    });
+    const nm = ($('name').value.trim() || clean(dec(root.pathname).split('/').filter(Boolean).pop() || root.hostname));
+    cur = {n: nm, m3u: m, c: out.length, src: start, at: Date.now()};
+    $('out').value = m; $('nb').textContent = out.length; $('res').style.display = 'block';
+    const A = H.get().filter(x => x.src !== start); A.unshift(cur); H.set(A.slice(0, 20)); hist();
+    log('Terminé : ' + out.length + ' fichiers.', 'ok'); toast('✅ Playlist prête : ' + out.length + ' fichiers');
+    $('res').scrollIntoView({behavior: 'smooth'});
+  }
+
+  const fname = p => (p.n || 'playlist').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') + '.m3u';
+  const blob = p => new Blob([p.m3u], {type: 'audio/x-mpegurl'});
+  function download(p) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob(p)); a.download = fname(p); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); toast('💾 ' + fname(p)); }
+  async function share(p) {
+    const f = new File([p.m3u], fname(p), {type: 'audio/x-mpegurl'});
+    try { if (navigator.canShare && navigator.canShare({files: [f]})) { await navigator.share({files: [f], title: p.n}); return; } } catch (e) { if (e.name === 'AbortError') return; }
+    download(p);
+  }
+  function toRescue(p) {
+    try { const A = JSON.parse(localStorage.getItem('rcMyM3U') || '[]'); const i = A.findIndex(x => x.gen && x.src === p.src);
+      const e = {n: '🧲 ' + p.n, gen: 1, src: p.src, m3u: p.m3u}; i >= 0 ? A[i] = e : A.push(e);
+      localStorage.setItem('rcMyM3U', JSON.stringify(A)); toast('📺 Ajoutée dans Res·CUE › Télé › Mes listes'); } catch (e) { toast('Impossible : mémoire pleine'); }
+  }
+  function hist() {
+    const A = H.get(); const el = $('hist'); el.innerHTML = '';
+    if (!A.length) { el.innerHTML = '<div><span style="color:#9fb3d9">Aucune pour l\'instant.</span></div>'; return; }
+    A.forEach((p, i) => { const d = document.createElement('div'); d.innerHTML = '<span></span><button class="o" data-a="v">👁</button><button class="g" data-a="d">💾</button><button class="o" data-a="s">📤</button><button class="r" data-a="x">🗑</button>';
+      d.querySelector('span').textContent = p.n + ' (' + p.c + ')';
+      d.onclick = ev => { const a = ev.target.dataset.a; if (!a) return; if (a === 'v') { cur = p; $('out').value = p.m3u; $('nb').textContent = p.c; $('res').style.display = 'block'; $('res').scrollIntoView({behavior: 'smooth'}); } if (a === 'd') download(p); if (a === 's') share(p); if (a === 'x') { const B = H.get(); B.splice(i, 1); H.set(B); hist(); } };
+      el.appendChild(d); });
+  }
+
+  $('go').onclick = run;
+  $('stop').onclick = () => ctrl && ctrl.abort();
+  $('url').addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+  $('dl').onclick = () => cur && download(cur);
+  $('sh').onclick = () => cur && share(cur);
+  $('rc').onclick = () => cur && toRescue(cur);
+  $('cp').onclick = async () => { if (!cur) return; try { await navigator.clipboard.writeText(cur.m3u); } catch (e) { $('out').select(); document.execCommand('copy'); } toast('📋 Copié'); };
+  const q = new URLSearchParams(location.search).get('u'); if (q) $('url').value = q;
+  hist();
+
+  let dp = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); dp = e; $('inst').style.display = 'block'; });
+  $('inst').onclick = async () => { if (!dp) return; dp.prompt(); await dp.userChoice; dp = null; $('inst').style.display = 'none'; };
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/m3u/sw.js', {scope: '/m3u/'}).catch(() => {});
+  window.rcGen = {parse};
+})();
+</script>
+</body>
+</html>
