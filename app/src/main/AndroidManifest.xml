@@ -13,7 +13,8 @@
       <intent-filter android:autoVerify="true"><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https" android:host="res-cue.vercel.app"/></intent-filter>
     </activity>
     <activity android:name="com.google.androidbrowserhelper.trusted.WebViewFallbackActivity" android:exported="false"/>
-    <service android:name="com.google.androidbrowserhelper.trusted.DelegationService" android:exported="true">
+    <activity android:name="com.google.androidbrowserhelper.locationdelegation.PermissionRequestActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false"/>
+    <service android:name=".DelegationService" android:exported="true">
       <intent-filter><action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
     </service>
   </application>
