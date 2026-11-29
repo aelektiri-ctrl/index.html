@@ -23,7 +23,7 @@ textarea{font:11px/1.35 ui-monospace,monospace;height:180px}
 button{background:#2b5cd6;color:#fff;border:0;border-radius:9px;padding:10px 12px;font-size:14px;font-weight:600;cursor:pointer}
 button.g{background:#16a34a}button.r{background:#dc2626}button.o{background:#334c80}
 button:disabled{opacity:.5}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center;margin-top:8px}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:center;margin-top:8px}
 .stats div{background:#0f1a33;border-radius:8px;padding:6px 2px}
 .stats b{display:block;font-size:16px;color:#ffd166}
 .stats span{font-size:10px;color:#9fb3d9}
@@ -40,7 +40,7 @@ a{color:#7cb6ff}
 <body>
 <button id="inst" class="g">📲 Installer l'application sur le téléphone</button>
 <h1>🧲 Générateur M3U</h1>
-<div class="sub">Colle l'adresse d'une page « Index of / » (dossier web ouvert). L'appli parcourt les dossiers et crée une playlist M3U avec les vidéos et musiques trouvées.</div>
+<div class="sub">Colle l'adresse d'une page (dossier « Index of / » ou page web). L'appli parcourt les dossiers, relève les vidéos, musiques et liens de flux (m3u, m3u8, mpd, rtmp…) et écrit la playlist dans le format de ton choix.</div>
 
 <div class="card">
   <label for="url">Adresse du dossier web</label>
@@ -52,6 +52,7 @@ a{color:#7cb6ff}
   <div class="row" style="margin-top:4px">
     <label class="chk"><input type="checkbox" id="tV" checked> 🎬 Vidéos</label>
     <label class="chk"><input type="checkbox" id="tA" checked> 🎵 Audio</label>
+    <label class="chk"><input type="checkbox" id="tS" checked> 📡 Flux &amp; listes (m3u, m3u8, mpd…)</label>
     <label class="chk"><input type="checkbox" id="tG" checked> Groupes par dossier</label>
   </div>
   <div class="row" style="margin-top:8px">
@@ -62,13 +63,17 @@ a{color:#7cb6ff}
     <div><b id="sD">0</b><span>dossiers</span></div>
     <div><b id="sV">0</b><span>vidéos</span></div>
     <div><b id="sA">0</b><span>audio</span></div>
+    <div><b id="sS">0</b><span>flux</span></div>
     <div><b id="sE">0</b><span>erreurs</span></div>
   </div>
   <div id="log"></div>
 </div>
 
 <div class="card" id="res" style="display:none">
-  <label>Playlist générée (<span id="nb">0</span> fichiers)</label>
+  <label>Playlist générée (<span id="nb">0</span> liens) — format :</label>
+  <select id="fmt" style="width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;border-radius:8px;padding:9px;font-size:14px;margin-bottom:8px">
+    <option value="m3u">M3U (.m3u)</option><option value="m3u8">M3U8 UTF-8 (.m3u8)</option><option value="pls">PLS (.pls)</option><option value="xspf">XSPF (.xspf)</option><option value="txt">Liste de liens (.txt)</option><option value="json">JSON (.json)</option>
+  </select>
   <textarea id="out" readonly></textarea>
   <div class="row" style="margin-top:8px">
     <button id="dl" class="g">💾 Télécharger .m3u</button>
@@ -90,6 +95,9 @@ a{color:#7cb6ff}
   const RELAY = 'https://xkdratxyithahksnstdq.supabase.co/functions/v1/rc-m3u?u=';
   const VID = 'mp4 mkv avi mov wmv flv webm m4v mpg mpeg ts m2ts mts 3gp ogv vob divx xvid rmvb f4v'.split(' ');
   const AUD = 'mp3 flac wav aac m4a ogg oga opus wma alac aiff ape mka'.split(' ');
+  const STR = 'm3u m3u8 mpd pls xspf asx ism isml f4m smil strm'.split(' ');
+  const PROTO = /^(rtmp|rtmps|rtsp|rtp|mms|mmsh|udp|srt|rtmpe|rtmpt):\/\//i;
+  const RAW = /(?:https?|rtmps?|rtsp|rtp|mms|mmsh|udp|srt):\/\/[^\s"'<>()\\]+/gi;
   const $ = id => document.getElementById(id);
   const toast = m => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); };
   const log = (m, c) => { const d = document.createElement('div'); if (c) d.className = c; d.textContent = m; $('log').appendChild(d); $('log').scrollTop = 1e9; };
@@ -130,6 +138,7 @@ a{color:#7cb6ff}
       if (h === '../' || h === '..' || t.includes('parent directory') || t === '..' || t === '../') return;
       let x; try { x = new URL(h, b.href); } catch (e) { return; }
       x.hash = '';
+      if (PROTO.test(x.href) || STR.includes(ext(x.pathname))) { if (!seen.has(x.href)) { seen.add(x.href); files.push({u: x.href, t: 's'}); } return; }
       if (x.origin !== b.origin) return;
       if (!x.pathname.startsWith(basePath) || x.pathname === basePath) return;
       const k = x.href; if (seen.has(k)) return; seen.add(k);
@@ -137,6 +146,10 @@ a{color:#7cb6ff}
       const e = ext(x.pathname);
       if (VID.includes(e)) files.push({u: x.href, t: 'v'}); else if (AUD.includes(e)) files.push({u: x.href, t: 'a'});
     });
+    (html.match(RAW) || []).forEach(m => { m = m.replace(/&amp;/g, '&').replace(/[.,;]+$/, ''); let x; try { x = new URL(m); } catch (e) { return; }
+      const e = ext(x.pathname), k = x.href; if (seen.has(k)) return;
+      if (PROTO.test(k) || STR.includes(e)) { seen.add(k); files.push({u: k, t: 's'}); }
+      else if (x.origin === b.origin || 1) { if (VID.includes(e)) { seen.add(k); files.push({u: k, t: 'v'}); } else if (AUD.includes(e)) { seen.add(k); files.push({u: k, t: 'a'}); } } });
     return {dirs, files, title: (doc.title || '').trim()};
   }
 
@@ -145,11 +158,11 @@ a{color:#7cb6ff}
     const start = fixU($('url').value);
     if (!start) { toast('Adresse invalide'); return; }
     const maxD = Math.max(0, Math.min(15, +$('depth').value || 0));
-    const wantV = $('tV').checked, wantA = $('tA').checked, grp = $('tG').checked;
-    if (!wantV && !wantA) { toast('Coche Vidéos ou Audio'); return; }
+    const wantV = $('tV').checked, wantA = $('tA').checked, wantS = $('tS').checked, grp = $('tG').checked;
+    if (!wantV && !wantA && !wantS) { toast('Coche au moins un type'); return; }
     ctrl = new AbortController(); const sig = ctrl.signal;
     $('go').disabled = true; $('stop').disabled = false; $('log').innerHTML = ''; $('res').style.display = 'none';
-    const st = {d: 0, v: 0, a: 0, e: 0}; const show = () => { $('sD').textContent = st.d; $('sV').textContent = st.v; $('sA').textContent = st.a; $('sE').textContent = st.e; }; show();
+    const st = {d: 0, v: 0, a: 0, s: 0, e: 0}; const show = () => { $('sS').textContent = st.s; $('sD').textContent = st.d; $('sV').textContent = st.v; $('sA').textContent = st.a; $('sE').textContent = st.e; }; show();
     const visited = new Set(), out = [], seenF = new Set();
     let queue = [{u: start, d: 0}];
     const root = new URL(start);
@@ -160,10 +173,10 @@ a{color:#7cb6ff}
         try {
           const p = await getPage(it.u, sig); const r = parse(p.html, p.url);
           st.d++;
-          r.files.forEach(f => { if (seenF.has(f.u)) return; seenF.add(f.u); if ((f.t === 'v' && wantV) || (f.t === 'a' && wantA)) { out.push({...f, dir: p.url}); f.t === 'v' ? st.v++ : st.a++; } });
+          r.files.forEach(f => { if (seenF.has(f.u)) return; seenF.add(f.u); if ((f.t === 'v' && wantV) || (f.t === 'a' && wantA) || (f.t === 's' && wantS)) { out.push({...f, dir: p.url}); st[f.t]++; } });
           if (it.d < maxD) r.dirs.forEach(d => { if (!visited.has(d)) queue.push({u: d, d: it.d + 1}); });
           if (r.files.length || r.dirs.length) log('✓ ' + dec(new URL(p.url).pathname) + ' — ' + r.files.length + ' fichiers, ' + r.dirs.length + ' dossiers', 'ok');
-          else log('… ' + dec(new URL(p.url).pathname) + ' : aucun lien de dossier trouvé (ce n’est peut-être pas une page « Index of »)');
+          else log('… ' + dec(new URL(p.url).pathname) + ' : aucun lien média ou dossier trouvé');
         } catch (e) { if (sig.aborted) break; st.e++; log('✗ ' + dec(it.u) + ' : ' + e.message, 'e'); }
         show();
         if (visited.size >= 3000) { log('Limite de 3000 dossiers atteinte', 'e'); queue = []; }
@@ -171,27 +184,40 @@ a{color:#7cb6ff}
     };
     await Promise.all([work(), work(), work(), work()]);
     $('go').disabled = false; $('stop').disabled = true;
-    if (!out.length) { log(sig.aborted ? 'Arrêté.' : 'Aucun fichier vidéo/audio trouvé.', 'e'); toast('Aucun fichier trouvé'); return; }
+    if (!out.length) { log(sig.aborted ? 'Arrêté.' : 'Aucun lien vidéo, audio ou flux trouvé.', 'e'); toast('Aucun fichier trouvé'); return; }
     out.sort((x, y) => x.u.localeCompare(y.u, undefined, {numeric: true}));
-    let m = '#EXTM3U\n';
-    out.forEach(f => {
-      const name = clean(f.u.split('/').pop()).replace(/\.[a-z0-9]{1,5}$/i, '');
-      const g = grp ? clean(dec(new URL(f.dir).pathname).split('/').filter(Boolean).pop() || root.hostname) : '';
-      m += '#EXTINF:-1' + (g ? ' group-title="' + g.replace(/"/g, '') + '"' : '') + ',' + name + '\n' + f.u + '\n';
+    const E = out.map(f => {
+      let name = clean((f.u.split('?')[0].split('/').filter(Boolean).pop()) || f.u).replace(/\.[a-z0-9]{1,5}$/i, '');
+      if (/^(index|playlist|master|chunklist|live|stream|mono|tracks-[^/]*)$/i.test(name)) { const ps = f.u.split('?')[0].split('/').filter(Boolean); name = clean(ps[ps.length - 2] || name) + ' – ' + name; }
+      const g = f.t === 's' ? '📡 Flux' : grp ? clean(dec(new URL(f.dir).pathname).split('/').filter(Boolean).pop() || root.hostname) : '';
+      return {n: name, u: f.u, g, t: f.t};
     });
+    const m = fmtOut(E, 'm3u');
     const nm = ($('name').value.trim() || clean(dec(root.pathname).split('/').filter(Boolean).pop() || root.hostname));
-    cur = {n: nm, m3u: m, c: out.length, src: start, at: Date.now()};
-    $('out').value = m; $('nb').textContent = out.length; $('res').style.display = 'block';
-    const A = H.get().filter(x => x.src !== start); A.unshift(cur); H.set(A.slice(0, 20)); hist();
+    cur = {n: nm, m3u: m, E, c: out.length, src: start, at: Date.now()};
+    $('out').value = fmtOut(E, $('fmt').value); $('nb').textContent = out.length; $('res').style.display = 'block';
+    const A = H.get().filter(x => x.src !== start); A.unshift({...cur, E: undefined}); H.set(A.slice(0, 20)); hist();
     log('Terminé : ' + out.length + ' fichiers.', 'ok'); toast('✅ Playlist prête : ' + out.length + ' fichiers');
     $('res').scrollIntoView({behavior: 'smooth'});
   }
 
-  const fname = p => (p.n || 'playlist').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') + '.m3u';
-  const blob = p => new Blob([p.m3u], {type: 'audio/x-mpegurl'});
+  const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const fromM3u = t => { const E = []; let inf = null; t.split(/\r?\n/).forEach(l => { l = l.trim(); if (l.startsWith('#EXTINF')) inf = l; else if (l && !l.startsWith('#')) { const g = (inf && inf.match(/group-title="([^"]*)"/)) || []; E.push({n: inf ? inf.split(',').slice(1).join(',') : l, u: l, g: g[1] || ''}); inf = null; } }); return E; };
+  function fmtOut(E, f) {
+    if (f === 'm3u' || f === 'm3u8') return '#EXTM3U\n' + E.map(x => '#EXTINF:-1' + (x.g ? ' group-title="' + x.g.replace(/"/g, '') + '"' : '') + ',' + x.n + '\n' + x.u).join('\n') + '\n';
+    if (f === 'pls') return '[playlist]\n' + E.map((x, i) => `File${i + 1}=${x.u}\nTitle${i + 1}=${x.n}\nLength${i + 1}=-1`).join('\n') + `\nNumberOfEntries=${E.length}\nVersion=2\n`;
+    if (f === 'xspf') return '<?xml version="1.0" encoding="UTF-8"?>\n<playlist version="1" xmlns="http://xspf.org/ns/0/">\n<trackList>\n' + E.map(x => `<track><location>${xe(x.u)}</location><title>${xe(x.n)}</title>${x.g ? `<album>${xe(x.g)}</album>` : ''}</track>`).join('\n') + '\n</trackList>\n</playlist>\n';
+    if (f === 'json') return JSON.stringify(E.map(x => ({name: x.n, url: x.u, group: x.g})), null, 1);
+    return E.map(x => x.u).join('\n') + '\n';
+  }
+  const MIME = {m3u: 'audio/x-mpegurl', m3u8: 'application/vnd.apple.mpegurl', pls: 'audio/x-scpls', xspf: 'application/xspf+xml', txt: 'text/plain', json: 'application/json'};
+  const curF = () => $('fmt').value;
+  const ents = p => p.E || fromM3u(p.m3u);
+  const fname = p => (p.n || 'playlist').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') + '.' + curF();
+  const blob = p => new Blob([fmtOut(ents(p), curF())], {type: MIME[curF()]});
   function download(p) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob(p)); a.download = fname(p); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); toast('💾 ' + fname(p)); }
   async function share(p) {
-    const f = new File([p.m3u], fname(p), {type: 'audio/x-mpegurl'});
+    const f = new File([fmtOut(ents(p), curF())], fname(p), {type: MIME[curF()]});
     try { if (navigator.canShare && navigator.canShare({files: [f]})) { await navigator.share({files: [f], title: p.n}); return; } } catch (e) { if (e.name === 'AbortError') return; }
     download(p);
   }
@@ -205,17 +231,19 @@ a{color:#7cb6ff}
     if (!A.length) { el.innerHTML = '<div><span style="color:#9fb3d9">Aucune pour l\'instant.</span></div>'; return; }
     A.forEach((p, i) => { const d = document.createElement('div'); d.innerHTML = '<span></span><button class="o" data-a="v">👁</button><button class="g" data-a="d">💾</button><button class="o" data-a="s">📤</button><button class="r" data-a="x">🗑</button>';
       d.querySelector('span').textContent = p.n + ' (' + p.c + ')';
-      d.onclick = ev => { const a = ev.target.dataset.a; if (!a) return; if (a === 'v') { cur = p; $('out').value = p.m3u; $('nb').textContent = p.c; $('res').style.display = 'block'; $('res').scrollIntoView({behavior: 'smooth'}); } if (a === 'd') download(p); if (a === 's') share(p); if (a === 'x') { const B = H.get(); B.splice(i, 1); H.set(B); hist(); } };
+      d.onclick = ev => { const a = ev.target.dataset.a; if (!a) return; if (a === 'v') { cur = p; $('out').value = fmtOut(ents(p), curF()); $('nb').textContent = p.c; $('res').style.display = 'block'; $('res').scrollIntoView({behavior: 'smooth'}); } if (a === 'd') download(p); if (a === 's') share(p); if (a === 'x') { const B = H.get(); B.splice(i, 1); H.set(B); hist(); } };
       el.appendChild(d); });
   }
 
   $('go').onclick = run;
   $('stop').onclick = () => ctrl && ctrl.abort();
   $('url').addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+  $('fmt').onchange = () => { if (cur) $('out').value = fmtOut(ents(cur), curF()); try { localStorage.setItem('rcGenFmt', curF()); } catch (e) {} };
+  try { const sf = localStorage.getItem('rcGenFmt'); if (sf && MIME[sf]) $('fmt').value = sf; } catch (e) {}
   $('dl').onclick = () => cur && download(cur);
   $('sh').onclick = () => cur && share(cur);
   $('rc').onclick = () => cur && toRescue(cur);
-  $('cp').onclick = async () => { if (!cur) return; try { await navigator.clipboard.writeText(cur.m3u); } catch (e) { $('out').select(); document.execCommand('copy'); } toast('📋 Copié'); };
+  $('cp').onclick = async () => { if (!cur) return; try { await navigator.clipboard.writeText($('out').value); } catch (e) { $('out').select(); document.execCommand('copy'); } toast('📋 Copié'); };
   const q = new URLSearchParams(location.search).get('u'); if (q) $('url').value = q;
   hist();
 
