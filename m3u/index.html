@@ -149,7 +149,12 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   const ext = n => { const p = n.split('?')[0].split('#')[0]; const i = p.lastIndexOf('.'); return i < 0 ? '' : p.slice(i + 1).toLowerCase(); };
   const dec = s => { try { return decodeURIComponent(s); } catch (e) { return s; } };
   const clean = s => dec(s).replace(/\/$/, '').replace(/[_]+/g, ' ').trim();
-  const H = {get: () => { try { return JSON.parse(localStorage.getItem('rcGenM3U') || '[]'); } catch (e) { return []; } }, set: v => { try { localStorage.setItem('rcGenM3U', JSON.stringify(v)); } catch (e) { toast('Mémoire pleine : supprime une ancienne playlist'); } }};
+  // Gros contenus (playlists, bibliothèque) dans IndexedDB : partagé avec Res·CUE, sans la limite de 5 Mo du localStorage
+  const IDB = window.rcIDB || (window.rcIDB = (() => { let dp; const db = () => dp || (dp = new Promise((res, rej) => { const r = indexedDB.open('rcGen', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+    const tx = async (m, f) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction('kv', m); const q = f(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
+    return {get: k => tx('readonly', st => st.get(k)), set: (k, v) => tx('readwrite', st => st.put(v, k)), del: k => tx('readwrite', st => st.delete(k))}; })());
+  const H = {get: () => { try { return JSON.parse(localStorage.getItem('rcGenM3U') || '[]'); } catch (e) { return []; } }, set: v => { try { localStorage.setItem('rcGenM3U', JSON.stringify(v.map(x => ({n: x.n, c: x.c, src: x.src, at: x.at})))); } catch (e) {} }};
+  const full = async p => p.m3u ? p : {...p, m3u: (await IDB.get('h:' + p.src).catch(() => '')) || ''};
 
   // Récupère une page : d'abord en direct, sinon via le relais (règle le problème de connexion/CORS/http)
   async function getPage(u, signal) {
@@ -288,7 +293,8 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     const nm = ($('name').value.trim() || clean(dec(root.pathname).split('/').filter(Boolean).pop() || root.hostname));
     cur = {n: nm, m3u: m, E, c: out.length, src: start, at: Date.now()};
     $('out').value = fmtOut(E, $('fmt').value); $('nb').textContent = out.length; $('res').style.display = 'block';
-    const A = H.get().filter(x => x.src !== start); A.unshift({...cur, E: undefined}); H.set(A.slice(0, 20)); hist();
+    const A = H.get().filter(x => x.src !== start); A.unshift(cur); const keepA = A.slice(0, 20); A.slice(20).forEach(x => IDB.del('h:' + x.src).catch(() => {}));
+    try { await IDB.set('h:' + start, m); } catch (e) {} H.set(keepA); hist();
     log('Terminé : ' + out.length + ' liens (ajoutés à ta bibliothèque).', 'ok'); toast('✅ ' + out.length + ' liens · ajoutés à ta bibliothèque');
     $('res').scrollIntoView({behavior: 'smooth'});
   }
@@ -313,17 +319,23 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     try { if (navigator.canShare && navigator.canShare({files: [f]})) { await navigator.share({files: [f], title: p.n}); return; } } catch (e) { if (e.name === 'AbortError') return; }
     download(p);
   }
-  function toRescue(p) {
+  async function toRescue(p) {
+    p = await full(p); const n = (p.m3u.match(/#EXTINF/g) || []).length;
+    if (!n) { toast('Cette playlist est vide'); return; }
+    const key = 'p:' + p.src;
+    try { await IDB.set(key, p.m3u); if (((await IDB.get(key)) || '').length !== p.m3u.length) throw 0; } catch (e) { toast('⚠️ Envoi impossible : stockage du téléphone plein'); return; }
     try { const A = JSON.parse(localStorage.getItem('rcMyM3U') || '[]'); const i = A.findIndex(x => x.gen && x.src === p.src);
-      const e = {n: '🧲 ' + p.n, gen: 1, src: p.src, m3u: p.m3u}; i >= 0 ? A[i] = e : A.push(e);
-      localStorage.setItem('rcMyM3U', JSON.stringify(A)); toast('📺 Ajoutée dans Res·CUE › Télé › Mes listes'); } catch (e) { toast('Impossible : mémoire pleine'); }
+      const e = {n: '🧲 ' + p.n, gen: 1, src: p.src, idb: key, c: n}; i >= 0 ? A[i] = e : A.push(e);
+      localStorage.setItem('rcMyM3U', JSON.stringify(A));
+      if (!(JSON.parse(localStorage.getItem('rcMyM3U') || '[]').some(x => x.idb === key))) throw 0;
+      toast('✅ ' + n + ' chaînes envoyées · Res·CUE › 📺 Télé › Mes listes › « 🧲 ' + p.n + ' »'); } catch (e) { toast('⚠️ Envoi impossible : mémoire pleine'); }
   }
   function hist() {
     const A = H.get(); const el = $('hist'); el.innerHTML = '';
     if (!A.length) { el.innerHTML = '<div><span style="color:#9fb3d9">Aucune pour l\'instant.</span></div>'; return; }
     A.forEach((p, i) => { const d = document.createElement('div'); d.innerHTML = '<span></span><button class="o" data-a="v">👁</button><button class="g" data-a="d">💾</button><button class="o" data-a="s">📤</button><button class="r" data-a="x">🗑</button>';
       d.querySelector('span').textContent = p.n + ' (' + p.c + ')';
-      d.onclick = ev => { const a = ev.target.dataset.a; if (!a) return; if (a === 'v') { cur = p; $('out').value = fmtOut(ents(p), curF()); $('nb').textContent = p.c; $('res').style.display = 'block'; $('res').scrollIntoView({behavior: 'smooth'}); } if (a === 'd') download(p); if (a === 's') share(p); if (a === 'x') { const B = H.get(); B.splice(i, 1); H.set(B); hist(); } };
+      d.onclick = ev => { const a = ev.target.dataset.a; if (!a) return; full(p).then(q => { if (a === 'v') { cur = q; $('out').value = fmtOut(ents(q), curF()); $('nb').textContent = q.c; $('res').style.display = 'block'; $('res').scrollIntoView({behavior: 'smooth'}); } if (a === 'd') download(q); if (a === 's') share(q); if (a === 'x') { const B = H.get(); B.splice(i, 1); H.set(B); IDB.del('h:' + p.src).catch(() => {}); hist(); } }); };
       el.appendChild(d); });
   }
 
@@ -395,7 +407,16 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   $('sGo').onclick = suggest; $('sq').addEventListener('keydown', e => { if (e.key === 'Enter') suggest(); });
 
   // ===== Bibliothèque unique : tout réuni (télé, radio, vidéos, musique) + lecteur intégré =====
-  const LIB = {get: () => { try { return JSON.parse(localStorage.getItem('rcLib') || '[]'); } catch (e) { return []; } }, set: v => { try { localStorage.setItem('rcLib', JSON.stringify(v)); return true; } catch (e) { toast('Mémoire pleine : vide une partie de la bibliothèque'); return false; } }};
+  let LIBC = [];
+  const LIB = {get: () => LIBC, set: v => { LIBC = v; IDB.set('lib', v).catch(() => toast('⚠️ Stockage plein : vide une partie de la bibliothèque')); return true; }};
+  // migration : ancienne bibliothèque et anciennes playlists du localStorage vers IndexedDB (libère la mémoire)
+  const libReady = (async () => {
+    try { LIBC = (await IDB.get('lib')) || []; } catch (e) {}
+    try { const old = localStorage.getItem('rcLib'); if (old) { const o = JSON.parse(old); const have = new Set(LIBC.map(x => x.u)); o.forEach(x => { if (!have.has(x.u)) LIBC.push(x); }); await IDB.set('lib', LIBC); localStorage.removeItem('rcLib'); } } catch (e) {}
+    try { const raw = JSON.parse(localStorage.getItem('rcGenM3U') || '[]'); if (raw.some(x => x.m3u)) { for (const x of raw) if (x.m3u) await IDB.set('h:' + x.src, x.m3u); H.set(raw); } } catch (e) {}
+    try { const A = JSON.parse(localStorage.getItem('rcMyM3U') || '[]'); let ch = false; for (const x of A) if (x.gen && x.m3u) { const k = 'p:' + x.src; await IDB.set(k, x.m3u); x.idb = k; x.c = (x.m3u.match(/#EXTINF/g) || []).length; delete x.m3u; ch = true; } if (ch) localStorage.setItem('rcMyM3U', JSON.stringify(A)); } catch (e) {}
+    libCount(); hist();
+  })();
   function libAdd(E) { const L = LIB.get(), have = new Set(L.map(x => x.u)); let n = 0; E.forEach(x => { if (!have.has(x.u)) { have.add(x.u); L.push(x); n++; } }); LIB.set(L); libCount(); return n; }
   const libCount = () => { const n = LIB.get().length; $('libN').textContent = n ? '(' + n + ')' : ''; };
   let lc = 'tv';
@@ -435,13 +456,14 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   $('cats').onclick = ev => { const b = ev.target.closest('[data-k]'); if (!b) return; lc = b.dataset.k; libShow(); };
   let lt; $('lq').oninput = () => { clearTimeout(lt); lt = setTimeout(libShow, 250); };
   const libP = () => ({n: 'Ma bibliotheque', E: LIB.get(), m3u: fmtOut(LIB.get(), 'm3u'), src: 'rc-lib'});
+  $('rc').textContent = '📺 Envoyer à Res·CUE';
   $('lDl').onclick = () => LIB.get().length ? download(libP()) : toast('Bibliothèque vide');
   $('lSh').onclick = () => LIB.get().length ? share(libP()) : toast('Bibliothèque vide');
   $('lRc').onclick = () => LIB.get().length ? toRescue(libP()) : toast('Bibliothèque vide');
   $('lClr').onclick = () => { if (!LIB.get().length) return; if (confirm('Vider toute la bibliothèque ?')) { LIB.set([]); libCount(); libShow(); } };
   const tab = t => { $('pG').style.display = t === 'G' ? '' : 'none'; $('pL').style.display = t === 'L' ? '' : 'none'; $('tabG').className = t === 'G' ? 'g' : 'o'; $('tabL').className = t === 'L' ? 'g' : 'o'; if (t === 'L') libShow(); };
   $('tabG').onclick = () => tab('G'); $('tabL').onclick = () => tab('L');
-  tab('G'); libCount();
+  tab('G'); libReady.then(() => { if ($('pL').style.display !== 'none') libShow(); });
 
   $('go').onclick = run;
   $('stop').onclick = () => ctrl && ctrl.abort();
