@@ -35,6 +35,10 @@ button:disabled{opacity:.5}
 #inst{display:none;width:100%;margin-bottom:10px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0f1a33;border:1px solid #34d399;color:#e8eefc;padding:9px 14px;border-radius:10px;font-size:13px;z-index:9}
 a{color:#7cb6ff}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{padding:6px 9px;font-size:12px;font-weight:500;background:#243a66;border:1px solid #2c4478}
+.chips button.on{background:#16a34a}
+select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;border-radius:8px;padding:8px;font-size:13px}
+.sg{display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #2c4478;font-size:12px}.sg span{flex:1;min-width:0}.sg small{display:block;color:#9fb3d9;word-break:break-all}.sg button{padding:5px 8px;font-size:12px;flex:none}
 .cats button{padding:7px 6px;font-size:12px}.cats button.on{background:#ffd166;color:#13213f}
 .it{display:flex;gap:8px;align-items:center;padding:7px 2px;border-top:1px solid #2c4478;font-size:13px}
 .it img{width:28px;height:28px;object-fit:contain;border-radius:4px;background:#0f1a33;flex:none}
@@ -48,6 +52,19 @@ a{color:#7cb6ff}
 <div class="sub">Colle une ou plusieurs adresses (une par ligne) : dossiers « Index of / », pages web, listes M3U/M3U8/PLS. L'appli trie tout en 📺 Télé, 📻 Radio, 🎬 Vidéos et 🎵 Musique, écrit la playlist et réunit tout dans <b>ta bibliothèque</b>, lisible ici même.</div>
 <div class="row" style="margin-bottom:10px"><button id="tabG" class="o">🧲 Générer</button><button id="tabL" class="o">📚 Ma bibliothèque <span id="libN"></span></button></div>
 <div id="pG">
+<div class="card">
+  <label>📦 Sources prêtes (les mêmes que dans Res·CUE) — touche pour ajouter</label>
+  <div class="chips" id="pre"></div>
+  <div class="row" style="margin-top:6px">
+    <select id="pTv"><option value="">📺 Télé par pays…</option></select>
+    <select id="pRd"><option value="">📻 Radio par pays…</option></select>
+  </div>
+</div>
+<div class="card">
+  <label>💡 Où trouver des liens ? Écris ce que tu cherches</label>
+  <div class="row"><input id="sq" type="text" placeholder="ex : radio rap, chaînes marocaines, films anciens" style="flex:3"><button id="sGo" class="o" style="flex:1">Chercher</button></div>
+  <div id="sRes" style="margin-top:6px"></div>
+</div>
 
 <div class="card">
   <label for="url">Adresses (une par ligne)</label>
@@ -212,9 +229,11 @@ a{color:#7cb6ff}
 
   let ctrl = null, cur = null;
   async function run() {
-    const starts = [...new Set($('url').value.split(/[\s,]+/).map(fixU).filter(Boolean))];
+    const HINT = {};
+    const starts = [...new Set($('url').value.split(/\n+/).map(l => { const m = l.trim().match(/^\[(tv|radio|video|music)\]\s*(\S+)/i); const u = m ? m[2] : l.trim(); if (/^(archive|rcmy):/.test(u)) return u; const f = fixU(u); if (f && m) HINT[f] = m[1].toLowerCase(); return f; }).filter(Boolean))];
     if (!starts.length) { toast('Adresse invalide'); return; }
     const start = starts[0];
+    const root = /^[a-z]+:\/\//i.test(start) ? new URL(start) : new URL('https://sources/' + start.split(':')[0]);
     const maxD = Math.max(0, Math.min(15, +$('depth').value || 0));
     const want = {tv: $('kT').checked, radio: $('kR').checked, video: $('kV').checked, music: $('kM').checked}, grp = $('tG').checked;
     if (!Object.values(want).some(Boolean)) { toast('Coche au moins un type'); return; }
@@ -223,21 +242,25 @@ a{color:#7cb6ff}
     const st = {d: 0, tv: 0, radio: 0, video: 0, music: 0, e: 0}; const show = () => { $('sT').textContent = st.tv; $('sR').textContent = st.radio; $('sV').textContent = st.video; $('sM').textContent = st.music; $('sD').textContent = st.d; $('sE').textContent = st.e; }; show();
     const visited = new Set(), out = [], seenF = new Set();
     let queue = starts.map(u => ({u, d: 0}));
-    const root = new URL(start);
     log('Départ : ' + starts.length + ' adresse' + (starts.length > 1 ? 's' : ''));
-    const keep = f => { if (seenF.has(f.u)) return; seenF.add(f.u); f.c = cat(f); if (!want[f.c]) return; out.push(f); st[f.c]++; };
+    const keep = f => { if (seenF.has(f.u)) return; seenF.add(f.u); f.c = cat(f); if (f.hint && !(f.c === 'video' && f.hint === 'tv')) f.c = f.hint; if (!want[f.c]) return; out.push(f); st[f.c]++; };
     const work = async () => {
       while (queue.length && !sig.aborted) {
         const it = queue.shift(); if (visited.has(it.u)) continue; visited.add(it.u);
+        const hint = it.h || HINT[it.u] || '';
         try {
+          if (it.u.startsWith('rcmy:')) { const A = (() => { try { return JSON.parse(localStorage.getItem('rcMyM3U') || '[]'); } catch (e) { return []; } })();
+            A.forEach(x => { if (x.m3u) parsePl(x.m3u, location.href).forEach(y => keep({...y, from: 'pl', dir: location.href})); else if (x.u) queue.push({u: fixU(x.u), d: 0}); });
+            st.d++; log('✓ Mes listes Res·CUE : ' + A.length + ' listes', 'ok'); show(); continue; }
+          if (it.u.startsWith('archive:')) { const L = await archive(it.u.slice(8), sig); L.forEach(x => keep({...x, from: 'pl', hint: 'video', dir: 'https://archive.org/'})); st.d++; log('✓ Internet Archive : ' + L.length + ' films', 'ok'); show(); continue; }
           const p = await getPage(it.u, sig); st.d++;
-          if (isHls(p.html)) { keep({u: it.u, t: 's', dir: p.url}); log('✓ flux direct : ' + dec(it.u), 'ok'); show(); continue; }
-          if (isPl(p.html)) { const L = parsePl(p.html, p.url); L.forEach(x => keep({...x, from: 'pl', dir: p.url})); log('✓ liste ' + dec(new URL(p.url).pathname) + ' — ' + L.length + ' liens', 'ok'); show(); continue; }
+          if (isHls(p.html)) { keep({u: it.u, t: 's', dir: p.url, hint}); log('✓ flux direct : ' + dec(it.u), 'ok'); show(); continue; }
+          if (isPl(p.html)) { const L = parsePl(p.html, p.url); L.forEach(x => keep({...x, from: 'pl', dir: p.url, hint})); log('✓ liste ' + dec(new URL(p.url).pathname) + ' — ' + L.length + ' liens', 'ok'); show(); continue; }
           const r = parse(p.html, p.url);
           r.files.forEach(f => { const e = ext(f.u);
             // une liste trouvée sur une page est ouverte et son contenu importé
-            if (f.t === 's' && ['m3u', 'pls'].includes(e) && it.d < maxD && !visited.has(f.u)) { queue.push({u: f.u, d: it.d + 1}); return; }
-            keep({...f, dir: p.url}); });
+            if (f.t === 's' && ['m3u', 'pls'].includes(e) && it.d < maxD && !visited.has(f.u)) { queue.push({u: f.u, d: it.d + 1, h: hint}); return; }
+            keep({...f, dir: p.url, hint: f.t === 's' ? hint : ''}); });
           if (it.d < maxD) r.dirs.forEach(d => { if (!visited.has(d)) queue.push({u: d, d: it.d + 1}); });
           if (r.files.length || r.dirs.length) log('✓ ' + dec(new URL(p.url).pathname) + ' — ' + r.files.length + ' fichiers, ' + r.dirs.length + ' dossiers', 'ok');
           else log('… ' + dec(new URL(p.url).pathname) + ' : aucun lien média ou dossier trouvé');
@@ -304,6 +327,73 @@ a{color:#7cb6ff}
       el.appendChild(d); });
   }
 
+  // ===== Sources prêtes (les mêmes que Res·CUE version test) =====
+  const RB = 'https://de1.api.radio-browser.info/m3u/stations/search?hidebroken=true&order=clickcount&reverse=true&limit=300&';
+  const IP = 'https://iptv-org.github.io/iptv/';
+  const PRE = [
+    ['⭐ Mes listes Res·CUE', 'rcmy:all'],
+    ['🇫🇷 Télé France (Res·CUE)', '[tv] ' + location.origin + '/fr-free.m3u'], ['🇫🇷 Télé France (index ouvert)', '[tv] ' + IP + 'countries/fr.m3u'],
+    ['⚽ Sport gratuit', '[tv] ' + location.origin + '/sport-free.m3u'], ['🏟️ Sport monde', '[tv] ' + IP + 'categories/sports.m3u'],
+    ['🎬 Films 24h/24', '[tv] ' + IP + 'categories/movies.m3u'], ['📺 Séries 24h/24', '[tv] ' + IP + 'categories/series.m3u'], ['🎞️ Classiques', '[tv] ' + IP + 'categories/classic.m3u'],
+    ['😂 Comédie', '[tv] ' + IP + 'categories/comedy.m3u'], ['🎨 Dessins animés', '[tv] ' + IP + 'categories/animation.m3u'], ['👨‍👩‍👧 Famille', '[tv] ' + IP + 'categories/family.m3u'],
+    ['🧸 Enfants', '[tv] ' + IP + 'categories/kids.m3u'], ['📰 Infos', '[tv] ' + IP + 'categories/news.m3u'], ['🎵 Musique TV', '[tv] ' + IP + 'categories/music.m3u'],
+    ['🌿 Documentaires', '[tv] ' + IP + 'categories/documentary.m3u'], ['🎭 Divertissement', '[tv] ' + IP + 'categories/entertainment.m3u'], ['📺 Généralistes', '[tv] ' + IP + 'categories/general.m3u'],
+    ['🗣️ Toutes en français', '[tv] ' + IP + 'languages/fra.m3u'],
+    ['🆓 Pluto TV France', '[tv] https://i.mjh.nz/PlutoTV/fr.m3u8'], ['🆓 Samsung TV Plus FR', '[tv] https://i.mjh.nz/SamsungTVPlus/fr.m3u8'], ['🆓 Plex TV', '[tv] https://i.mjh.nz/Plex/all.m3u8'],
+    ['🆓 Free-TV (monde)', '[tv] https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8'],
+    ['📻 Radios France', '[radio] ' + RB + 'countrycode=FR'], ['🎤 Hip-hop FR', '[radio] ' + RB + 'tag=hip-hop&countrycode=FR&tagExact=true'], ['🎤 Rap FR', '[radio] ' + RB + 'tag=rap&countrycode=FR&tagExact=true'],
+    ['🇺🇸 Hip-hop US', '[radio] ' + RB + 'tag=hip%20hop&countrycode=US&tagExact=true'], ['🔥 Trap', '[radio] ' + RB + 'tag=trap&tagExact=true'],
+    ['🇩🇿 Raï', '[radio] ' + RB + 'tag=rai&tagExact=true'], ['🇲🇦 Chaâbi', '[radio] ' + RB + 'name=chaabi'], ['🇲🇦 Radios Maroc', '[radio] ' + RB + 'countrycode=MA'], ['🇩🇿 Radios Algérie', '[radio] ' + RB + 'countrycode=DZ'],
+    ['🇫🇷 Variété française', '[radio] ' + RB + 'tag=chanson%20fran%C3%A7aise&tagExact=true'], ['🕺 Années 80', '[radio] ' + RB + 'tag=80s&countrycode=FR&tagExact=true'], ['📼 Années 90', '[radio] ' + RB + 'tag=90s&countrycode=FR&tagExact=true'],
+    ['🎬 Films libres (Internet Archive)', 'archive:feature_films'], ['🎞️ Films classiques (Internet Archive)', 'archive:classic_cinema'], ['🧪 Films Blender (libres)', '[video] https://download.blender.org/demo/movies/']
+  ];
+  const addSrc = v => { const t = $('url'); const L = t.value.split(/\n+/).map(x => x.trim()).filter(Boolean); if (!L.includes(v)) L.push(v); t.value = L.join('\n'); toast('➕ Ajouté — touche ▶️ Générer'); };
+  $('pre').innerHTML = PRE.map((x, i) => `<button data-pi="${i}">${x[0]}</button>`).join('');
+  $('pre').onclick = ev => { const b = ev.target.closest('[data-pi]'); if (!b) return; addSrc(PRE[+b.dataset.pi][1]); b.classList.add('on'); };
+  fetch('https://iptv-org.github.io/api/countries.json').then(r => r.json()).then(C => { C.sort((a, b) => a.name.localeCompare(b.name));
+    const o = C.map(c => `<option value="${c.code}">${c.flag || ''} ${c.name}</option>`).join(''); $('pTv').insertAdjacentHTML('beforeend', o); $('pRd').insertAdjacentHTML('beforeend', o); }).catch(() => {});
+  $('pTv').onchange = e => { const v = e.target.value; if (v) addSrc('[tv] ' + IP + 'countries/' + v.toLowerCase() + '.m3u'); e.target.value = ''; };
+  $('pRd').onchange = e => { const v = e.target.value; if (v) addSrc('[radio] ' + RB + 'countrycode=' + v.toUpperCase()); e.target.value = ''; };
+  // Internet Archive : films du domaine public (fichier mp4 réel de chaque film)
+  async function archive(coll, sig) {
+    const j = await (await fetch('https://archive.org/advancedsearch.php?q=collection%3A' + coll + '+AND+mediatype%3Amovies&fl%5B%5D=identifier&fl%5B%5D=title&sort%5B%5D=downloads+desc&rows=60&output=json', {signal: sig})).json();
+    const D = (j.response && j.response.docs) || [], out = [];
+    let i = 0; const w = async () => { while (i < D.length && !sig.aborted) { const d = D[i++]; try { const m = await (await fetch('https://archive.org/metadata/' + d.identifier + '/files', {signal: sig})).json();
+      const f = (m.result || []).filter(x => /\.mp4$/i.test(x.name)).sort((a, b) => (+a.size || 0) - (+b.size || 0)).pop();
+      if (f) out.push({u: 'https://archive.org/download/' + d.identifier + '/' + encodeURIComponent(f.name).replace(/%2F/g, '/'), n: d.title || d.identifier, g: 'Internet Archive', logo: 'https://archive.org/services/img/' + d.identifier}); } catch (e) {} } };
+    await Promise.all([w(), w(), w(), w(), w(), w()]); return out;
+  }
+  // ===== Suggestions : où trouver des liens (pages connues + recherche web neutre) =====
+  const KNOWN = [
+    {k: /t[ée]l[ée]|tv|cha[iî]ne|iptv|m3u|sport|info/i, n: 'iptv-org — chaînes publiques du monde entier', u: 'https://github.com/iptv-org/iptv', add: '[tv] ' + IP + 'index.m3u'},
+    {k: /t[ée]l[ée]|tv|cha[iî]ne|gratuit|free|m3u/i, n: 'Free-TV/IPTV — chaînes gratuites vérifiées', u: 'https://github.com/Free-TV/IPTV', add: '[tv] https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8'},
+    {k: /pluto|samsung|plex|roku|fast|film|s[ée]rie|t[ée]l[ée]|tv/i, n: 'i.mjh.nz — listes Pluto TV, Samsung TV Plus, Plex, Roku', u: 'https://i.mjh.nz/', add: '[tv] https://i.mjh.nz/PlutoTV/all.m3u8'},
+    {k: /radio|fm|musique|music|rap|hip|ra[iï]|cha[aâ]bi|jazz|rock|son/i, n: 'Radio Browser — 50 000 radios', u: 'https://www.radio-browser.info/', add: '[radio] ' + RB + 'countrycode=FR'},
+    {k: /radio|musique|music|ambient|electro/i, n: 'SomaFM — radios sans pub', u: 'https://somafm.com/listen/', add: '[radio] https://somafm.com/'},
+    {k: /film|vid[ée]o|cin[ée]|ancien|classique|movie|documentaire/i, n: 'Internet Archive — films du domaine public', u: 'https://archive.org/details/feature_films', add: 'archive:feature_films'},
+    {k: /film|vid[ée]o|anim|blender|3d/i, n: 'Blender — films d’animation libres', u: 'https://download.blender.org/demo/movies/', add: '[video] https://download.blender.org/demo/movies/'}
+  ];
+  async function web(q) { try { const r = await fetch(RELAY + encodeURIComponent('https://www.bing.com/search?q=' + encodeURIComponent(q) + '&setlang=fr&cc=FR&count=15')); if (!r.ok) return [];
+      const d = new DOMParser().parseFromString(await r.text(), 'text/html'), out = [];
+      d.querySelectorAll('li.b_algo').forEach(li => { const a = li.querySelector('h2 a'); if (!a) return; let u = a.getAttribute('href') || '';
+        try { const U = new URL(u); if (/bing\.com$/.test(U.hostname) && U.searchParams.get('u')) { const b = U.searchParams.get('u').replace(/^a1/, '').replace(/-/g, '+').replace(/_/g, '/'); u = decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4)))); } } catch (x) {}
+        if (/^https?:/.test(u)) out.push({n: (a.textContent || '').trim(), u}); });
+      return out; } catch (e) { return []; } }
+  async function suggest() {
+    const q = $('sq').value.trim(); if (!q) return; const el = $('sRes'); el.innerHTML = '<div class="sg"><span>Recherche…</span></div>';
+    const K = KNOWN.filter(x => x.k.test(q));
+    const isR = /radio|fm\b/i.test(q), isV = /film|vid[ée]o|cin[ée]|movie/i.test(q);
+    const W = await web(q + (isR ? ' radio stream m3u' : isV ? ' vidéo m3u' : ' m3u'));
+    const seen = new Set(); el.innerHTML = '';
+    const row = (n, u, add, tag) => { if (seen.has(u)) return; seen.add(u); const d = document.createElement('div'); d.className = 'sg'; d.innerHTML = '<span><b></b><small></small></span><button class="o" data-o="1">↗</button><button class="g" data-a="1">➕</button>';
+      d.querySelector('b').textContent = tag + n; d.querySelector('small').textContent = u;
+      d.querySelector('[data-o]').onclick = () => window.open(u, '_blank', 'noopener'); d.querySelector('[data-a]').onclick = () => addSrc(add || u); el.appendChild(d); };
+    K.forEach(x => row(x.n, x.u, x.add, '⭐ '));
+    W.slice(0, 12).forEach(x => row(x.n, x.u, (isR ? '[radio] ' : '') + x.u, '🌐 '));
+    if (!el.children.length) el.innerHTML = '<div class="sg"><span>Rien trouvé, essaie d’autres mots.</span></div>';
+  }
+  $('sGo').onclick = suggest; $('sq').addEventListener('keydown', e => { if (e.key === 'Enter') suggest(); });
+
   // ===== Bibliothèque unique : tout réuni (télé, radio, vidéos, musique) + lecteur intégré =====
   const LIB = {get: () => { try { return JSON.parse(localStorage.getItem('rcLib') || '[]'); } catch (e) { return []; } }, set: v => { try { localStorage.setItem('rcLib', JSON.stringify(v)); return true; } catch (e) { toast('Mémoire pleine : vide une partie de la bibliothèque'); return false; } }};
   function libAdd(E) { const L = LIB.get(), have = new Set(L.map(x => x.u)); let n = 0; E.forEach(x => { if (!have.has(x.u)) { have.add(x.u); L.push(x); n++; } }); LIB.set(L); libCount(); return n; }
@@ -364,11 +454,12 @@ a{color:#7cb6ff}
   const q = new URLSearchParams(location.search).get('u'); if (q) $('url').value = q;
   hist();
 
+  if (new URLSearchParams(location.search).has('embed')) { document.body.style.paddingTop = '4px'; $('inst').remove(); }
   let dp = null;
-  addEventListener('beforeinstallprompt', e => { e.preventDefault(); dp = e; $('inst').style.display = 'block'; });
-  $('inst').onclick = async () => { if (!dp) return; dp.prompt(); await dp.userChoice; dp = null; $('inst').style.display = 'none'; };
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); dp = e; if ($('inst')) $('inst').style.display = 'block'; });
+  if ($('inst')) $('inst').onclick = async () => { if (!dp) return; dp.prompt(); await dp.userChoice; dp = null; $('inst').style.display = 'none'; };
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/m3u/sw.js', {scope: '/m3u/'}).catch(() => {});
-  window.rcGen = {parse, parsePl, cat};
+  window.rcGen = {parse, parsePl, cat, PRE};
 })();
 </script>
 </body>
