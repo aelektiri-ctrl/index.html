@@ -160,14 +160,16 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   // Récupère une page : d'abord en direct, sinon via le relais (règle le problème de connexion/CORS/http)
   async function getPage(u, signal) {
     if ((location.protocol === 'https:' && u.startsWith('https:')) || u.startsWith(location.origin + '/')) {
-      try { const r = await fetch(u, {signal}); if (r.ok) return {html: await r.text(), url: r.url || u}; } catch (e) { if (signal.aborted) throw e; }
+      try { const r = await fetch(u, {signal}); if (r.ok) { const ct = (r.headers.get('content-type') || '').toLowerCase();
+          if (/^(video|audio)\//.test(ct) && !/mpegurl|scpls|xspf/.test(ct)) { try { r.body && r.body.cancel(); } catch (e) {} return {media: true, html: '', url: r.url || u}; }
+          return {html: await r.text(), url: r.url || u}; } } catch (e) { if (signal.aborted) throw e; }
     }
     let last = '';
     for (let i = 0; i < 2; i++) {
       try {
         const r = await fetch(RELAY + encodeURIComponent(u) + (i ? '&ua=b' : ''), {signal});
         const st = +(r.headers.get('X-Status') || r.status);
-        if (st >= 200 && st < 400) return {html: await r.text(), url: r.headers.get('X-Final-Url') || u};
+        if (st >= 200 && st < 400) { if (r.headers.get('X-Kind') === 'media') return {media: true, html: '', url: r.headers.get('X-Final-Url') || u}; return {html: await r.text(), url: r.headers.get('X-Final-Url') || u}; }
         last = 'HTTP ' + st;
       } catch (e) { if (signal.aborted) throw e; last = 'connexion impossible'; }
     }
@@ -199,6 +201,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     }
     if (f.t === 'v') return 'video';
     if (f.t === 'a') return 'music';
+    if (['m3u8', 'mpd', 'ts', 'ism', 'f4m'].includes(e) || /^(rtmp|rtsp|udp|rtp|srt)/i.test(f.u)) return 'tv';
     if (['pls', 'xspf', 'asx'].includes(e) || /^mms/i.test(f.u) || RADIO_RX.test(txt)) return 'radio';
     return 'tv';
   }
@@ -236,8 +239,13 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   let ctrl = null, cur = null;
   async function run() {
     const HINT = {};
-    const starts = [...new Set($('url').value.split(/\n+/).map(l => { const m = l.trim().match(/^\[(tv|radio|video|music)\]\s*(\S+)/i); const u = m ? m[2] : l.trim(); if (/^(archive|rcmy):/.test(u)) return u; const f = fixU(u); if (f && m) HINT[f] = m[1].toLowerCase(); return f; }).filter(Boolean))];
-    if (!starts.length) { toast('Adresse invalide'); return; }
+    const rawIn = $('url').value;
+    // une playlist collée directement (contenu M3U) est lue telle quelle
+    const pasted = /#EXTINF/i.test(rawIn) ? parsePl(rawIn, location.href) : [];
+    const toks = []; rawIn.split(/\n+/).forEach(l => { l = l.trim(); if (!l || l.startsWith('#')) return; const m = l.match(/^\[(tv|radio|video|music)\]\s*(.+)$/i); (m ? m[2] : l).split(/\s+/).forEach(t => toks.push([t, m ? m[1].toLowerCase() : ''])); });
+    const starts = pasted.length ? [] : [...new Set(toks.map(([u, h]) => { if (/^(archive|rcmy):/.test(u)) return u; const f = fixU(u.replace(/[,;]+$/, '')); if (f && h) HINT[f] = h; return f; }).filter(Boolean))];
+    if (!starts.length && !pasted.length) { toast('Adresse invalide'); return; }
+    if (!starts.length) starts.push('collé:liste');
     const start = starts[0];
     const root = /^[a-z]+:\/\//i.test(start) ? new URL(start) : new URL('https://sources/' + start.split(':')[0]);
     const maxD = Math.max(0, Math.min(15, +$('depth').value || 0));
@@ -247,9 +255,11 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     $('go').disabled = true; $('stop').disabled = false; $('log').innerHTML = ''; $('res').style.display = 'none';
     const st = {d: 0, tv: 0, radio: 0, video: 0, music: 0, e: 0}; const show = () => { $('sT').textContent = st.tv; $('sR').textContent = st.radio; $('sV').textContent = st.video; $('sM').textContent = st.music; $('sD').textContent = st.d; $('sE').textContent = st.e; }; show();
     const visited = new Set(), out = [], seenF = new Set();
-    let queue = starts.map(u => ({u, d: 0}));
+    let queue = pasted.length ? [] : starts.map(u => ({u, d: 0}));
     log('Départ : ' + starts.length + ' adresse' + (starts.length > 1 ? 's' : ''));
+    const direct = (u, hint) => { const e = ext(u); keep({u, t: VID.includes(e) ? 'v' : AUD.includes(e) ? 'a' : 's', dir: u, hint}); };
     const keep = f => { if (seenF.has(f.u)) return; seenF.add(f.u); f.c = cat(f); if (f.hint && !(f.c === 'video' && f.hint === 'tv')) f.c = f.hint; if (!want[f.c]) return; out.push(f); st[f.c]++; };
+    if (pasted.length) { pasted.forEach(x => keep({...x, from: 'pl', dir: location.href})); st.d++; log('✓ liste collée — ' + pasted.length + ' liens', 'ok'); show(); }
     const work = async () => {
       while (queue.length && !sig.aborted) {
         const it = queue.shift(); if (visited.has(it.u)) continue; visited.add(it.u);
@@ -260,6 +270,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
             st.d++; log('✓ Mes listes Res·CUE : ' + A.length + ' listes', 'ok'); show(); continue; }
           if (it.u.startsWith('archive:')) { const L = await archive(it.u.slice(8), sig); L.forEach(x => keep({...x, from: 'pl', hint: 'video', dir: 'https://archive.org/'})); st.d++; log('✓ Internet Archive : ' + L.length + ' films', 'ok'); show(); continue; }
           const p = await getPage(it.u, sig); st.d++;
+          if (p.media) { direct(it.u, hint); log('✓ lien direct (flux vidéo/audio) : ' + dec(it.u), 'ok'); show(); continue; }
           if (isHls(p.html)) { keep({u: it.u, t: 's', dir: p.url, hint}); log('✓ flux direct : ' + dec(it.u), 'ok'); show(); continue; }
           if (isPl(p.html)) { const L = parsePl(p.html, p.url); L.forEach(x => keep({...x, from: 'pl', dir: p.url, hint})); log('✓ liste ' + dec(new URL(p.url).pathname) + ' — ' + L.length + ' liens', 'ok'); show(); continue; }
           const r = parse(p.html, p.url);
@@ -269,8 +280,12 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
             keep({...f, dir: p.url, hint: f.t === 's' ? hint : ''}); });
           if (it.d < maxD) r.dirs.forEach(d => { if (!visited.has(d)) queue.push({u: d, d: it.d + 1}); });
           if (r.files.length || r.dirs.length) log('✓ ' + dec(new URL(p.url).pathname) + ' — ' + r.files.length + ' fichiers, ' + r.dirs.length + ' dossiers', 'ok');
+          else if (it.d === 0) { direct(it.u, hint); log('✓ lien gardé tel quel : ' + dec(it.u), 'ok'); }
           else log('… ' + dec(new URL(p.url).pathname) + ' : aucun lien média ou dossier trouvé');
-        } catch (e) { if (sig.aborted) break; st.e++; log('✗ ' + dec(it.u) + ' : ' + e.message, 'e'); }
+        } catch (e) { if (sig.aborted) break;
+          // une adresse que tu as donnée n'est jamais perdue : si le serveur ne répond pas au relais, elle est gardée telle quelle
+          if (it.d === 0 && /^[a-z]+:\/\//i.test(it.u)) { direct(it.u, hint); log('✓ lien gardé tel quel (serveur injoignable depuis le relais : ' + e.message + ') : ' + dec(it.u), 'ok'); }
+          else { st.e++; log('✗ ' + dec(it.u) + ' : ' + e.message, 'e'); } }
         show();
         if (visited.size >= 3000) { log('Limite de 3000 dossiers atteinte', 'e'); queue = []; }
       }
