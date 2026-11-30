@@ -67,7 +67,9 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
 </div>
 
 <div class="card">
-  <label for="url">Adresses (une par ligne)</label>
+  <label for="one">Colle un lien puis touche ➕ (autant que tu veux, l'un en dessous de l'autre)</label>
+  <div class="row"><input id="one" type="url" inputmode="url" placeholder="https://…" autocomplete="off" style="flex:4"><button id="oneAdd" class="g" style="flex:1">➕</button></div>
+  <label for="url">Mes liens à traiter (un par ligne)</label>
   <textarea id="url" style="height:80px;font:13px/1.4 system-ui" inputmode="url" placeholder="https://exemple.com/videos/&#10;https://exemple.org/liste-tv.m3u&#10;https://exemple.net/radios.m3u" autocomplete="off"></textarea>
   <div class="row">
     <div><label for="depth">Profondeur (sous-dossiers)</label><input id="depth" type="number" min="0" max="15" value="5"></div>
@@ -79,8 +81,12 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     <label class="chk"><input type="checkbox" id="kV" checked> 🎬 Vidéos</label>
     <label class="chk"><input type="checkbox" id="kM" checked> 🎵 Musique</label>
     <label class="chk"><input type="checkbox" id="tG" checked> Groupes par dossier</label>
+    <label class="chk"><input type="checkbox" id="ck" checked> 🩺 Garder seulement les liens qui marchent</label>
   </div>
   <label class="chk" style="margin-top:8px;display:block"><button id="fBtn" class="o" style="width:100%" type="button">📁 Importer un fichier du téléphone (M3U, M3U8, TXT)</button><input id="fIn" type="file" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain" multiple style="display:none"></label>
+  <div class="row" style="margin-top:8px">
+    <button id="newP" class="o" type="button">🆕 Nouvelle playlist</button>
+  </div>
   <div class="row" style="margin-top:8px">
     <button id="go">▶️ Générer</button>
     <button id="stop" class="r" disabled>⏹ Arrêter</button>
@@ -292,7 +298,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     };
     await Promise.all([work(), work(), work(), work()]);
     $('go').disabled = false; $('stop').disabled = true;
-    if (!out.length) { log(sig.aborted ? 'Arrêté.' : 'Aucun lien vidéo, audio ou flux trouvé.', 'e'); toast('Aucun fichier trouvé'); return; }
+    if (!out.length) { log(sig.aborted ? 'Arrêté.' : 'Aucun lien vidéo, audio ou flux trouvé.', 'e'); toast('Aucun lien trouvé'); return; }
     out.sort((x, y) => x.u.localeCompare(y.u, undefined, {numeric: true}));
     const order = {tv: 0, radio: 1, video: 2, music: 3};
     out.sort((x, y) => order[x.c] - order[y.c]);
@@ -304,16 +310,46 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
       const dup = sub && CAT[f.c].toLowerCase().includes(sub.toLowerCase().replace(/s$/, ''));
       return {n: name, u: f.u, g: CAT[f.c] + (grp && sub && !dup ? ' · ' + sub : ''), c: f.c, logo: f.logo || ''};
     });
-    libAdd(E);
-    const m = fmtOut(E, 'm3u');
-    const nm = ($('name').value.trim() || clean(dec(root.pathname).split('/').filter(Boolean).pop() || root.hostname));
-    cur = {n: nm, m3u: m, E, c: out.length, src: start, at: Date.now()};
-    $('out').value = fmtOut(E, $('fmt').value); $('nb').textContent = out.length; $('res').style.display = 'block';
-    const A = H.get().filter(x => x.src !== start); A.unshift(cur); const keepA = A.slice(0, 20); A.slice(20).forEach(x => IDB.del('h:' + x.src).catch(() => {}));
-    try { await IDB.set('h:' + start, m); } catch (e) {} H.set(keepA); hist();
-    log('Terminé : ' + out.length + ' liens (ajoutés à ta bibliothèque).', 'ok'); toast('✅ ' + out.length + ' liens · ajoutés à ta bibliothèque');
-    $('res').scrollIntoView({behavior: 'smooth'});
+    await finish(E, clean(dec(root.pathname).split('/').filter(Boolean).pop() || root.hostname), sig);
   }
+
+  // ===== Vérification des liens (serveur) : on ne garde que ce qui répond vraiment =====
+  const CHECK = 'https://xkdratxyithahksnstdq.supabase.co/functions/v1/rc-check';
+  async function verify(E, sig) {
+    const ok = new Array(E.length).fill(true); const B = []; for (let i = 0; i < E.length; i += 100) B.push(i);
+    let done = 0; const line = document.createElement('div'); $('log').appendChild(line);
+    const step = async () => { while (B.length && !(sig && sig.aborted)) { const i = B.shift(); const part = E.slice(i, i + 100);
+      try { const r = await fetch(CHECK, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({u: part.map(x => x.u)}), signal: sig});
+        const j = await r.json(); (j.ok || []).forEach((v, k) => { ok[i + k] = v !== false; }); } catch (e) { if (sig && sig.aborted) return; }
+      done += part.length; line.textContent = '🩺 Vérification des liens : ' + done + ' / ' + E.length; } };
+    await Promise.all([step(), step(), step()]);
+    return E.filter((x, i) => ok[i]);
+  }
+
+  // ===== Playlist en cours : chaque nouveau lien s'ajoute à la même playlist =====
+  let sess = {src: 'session:' + Date.now(), n: '', E: []};
+  async function finish(E, defName, sig) {
+    $('go').disabled = true;
+    let bad = 0;
+    if ($('ck').checked && E.length) { const k = await verify(E, sig); bad = E.length - k.length; E = k;
+      log('🩺 ' + E.length + ' liens qui marchent gardés' + (bad ? ', ' + bad + ' en panne retirés' : ''), 'ok'); }
+    $('go').disabled = false;
+    const have = new Set(sess.E.map(x => x.u)); let added = 0; E.forEach(x => { if (!have.has(x.u)) { have.add(x.u); sess.E.push(x); added++; } });
+    sess.n = $('name').value.trim() || sess.n || defName || 'Ma playlist';
+    libAdd(E);
+    const order = {tv: 0, radio: 1, video: 2, music: 3}; sess.E.sort((x, y) => (order[x.c] || 0) - (order[y.c] || 0));
+    const m = fmtOut(sess.E, 'm3u');
+    cur = {n: sess.n, m3u: m, E: sess.E, c: sess.E.length, src: sess.src, at: Date.now()};
+    $('out').value = fmtOut(sess.E, $('fmt').value); $('nb').textContent = sess.E.length; $('res').style.display = 'block';
+    const A = H.get().filter(x => x.src !== sess.src); A.unshift(cur); A.slice(20).forEach(x => IDB.del('h:' + x.src).catch(() => {}));
+    try { await IDB.set('h:' + sess.src, m); } catch (e) {} H.set(A.slice(0, 20)); hist();
+    const t = '+' + added + ' liens' + (bad ? ' (' + bad + ' en panne retirés)' : '') + ' · playlist : ' + sess.E.length + ' liens';
+    log('Terminé : ' + t, 'ok'); toast('✅ ' + t);
+    $('url').value = ''; $('one').focus();
+  }
+  const addOne = () => { const v = $('one').value.trim(); if (!v) return; const t = $('url'); t.value = (t.value.trim() ? t.value.trim() + '\n' : '') + v; $('one').value = ''; $('one').focus(); toast('➕ Ajouté (' + t.value.split('\n').filter(Boolean).length + ' en attente) — touche ▶️ Générer'); };
+  $('oneAdd').onclick = addOne; $('one').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addOne(); } });
+  $('newP').onclick = () => { sess = {src: 'session:' + Date.now(), n: '', E: []}; $('url').value = ''; $('name').value = ''; $('res').style.display = 'none'; $('log').innerHTML = ''; toast('🆕 Nouvelle playlist'); };
 
   const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const fromM3u = t => { const E = []; let inf = null; t.split(/\r?\n/).forEach(l => { l = l.trim(); if (l.startsWith('#EXTINF')) inf = l; else if (l && !l.startsWith('#')) { const g = (inf && inf.match(/group-title="([^"]*)"/)) || []; E.push({n: inf ? inf.replace(/^#EXTINF:?/i, '').replace(/[\w-]+="[^"]*"/g, '').replace(/^\s*-?\d+(\.\d+)?/, '').replace(/^[\s,]+/, '').trim() : l, u: l, g: g[1] || ''}); inf = null; } }); return E; };
@@ -490,11 +526,8 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
       L.forEach(x => { const c = cat({...x, from: 'pl'}); let n = x.n || clean(x.u.split('?')[0].split('/').filter(Boolean).pop() || x.u);
         E.push({n, u: x.u, g: CAT[c] + (x.g ? ' · ' + x.g : ''), c, logo: x.logo || ''}); }); }
     $('fIn').value = ''; if (!E.length) { toast('Aucun lien trouvé dans ce fichier'); return; }
-    const nm = F[0].name.replace(/\.[^.]+$/, ''), src = 'fichier:' + F.map(f => f.name).join('+');
-    const m = fmtOut(E, 'm3u'); cur = {n: nm, m3u: m, E, c: E.length, src, at: Date.now()};
-    libAdd(E); $('out').value = fmtOut(E, $('fmt').value); $('nb').textContent = E.length; $('res').style.display = 'block';
-    const A = H.get().filter(x => x.src !== src); A.unshift(cur); try { await IDB.set('h:' + src, m); } catch (e) {} H.set(A.slice(0, 20)); hist();
-    toast('✅ ' + E.length + ' liens importés — touche « 📺 Envoyer à Res·CUE »'); $('res').scrollIntoView({behavior: 'smooth'});
+    $('log').innerHTML = ''; log('📁 Fichier : ' + E.length + ' liens', 'ok');
+    await finish(E, F[0].name.replace(/\.[^.]+$/, ''), null); $('res').scrollIntoView({behavior: 'smooth'});
   };
 
   $('go').onclick = run;
