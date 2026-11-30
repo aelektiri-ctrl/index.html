@@ -323,7 +323,13 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
         const j = await r.json(); (j.ok || []).forEach((v, k) => { ok[i + k] = v !== false; }); } catch (e) { if (sig && sig.aborted) return; }
       done += part.length; line.textContent = '🩺 Vérification des liens : ' + done + ' / ' + E.length; } };
     await Promise.all([step(), step(), step()]);
-    return E.filter((x, i) => ok[i]);
+    // un serveur dont TOUS les liens semblent morts bloque sans doute notre vérificateur : on garde ses liens
+    const hostOf = u => { try { return new URL(u).host; } catch (e) { return ''; } };
+    const tot = {}, bad = {}; E.forEach((x, i) => { const h = hostOf(x.u); tot[h] = (tot[h] || 0) + 1; if (!ok[i]) bad[h] = (bad[h] || 0) + 1; });
+    E.forEach((x, i) => { const h = hostOf(x.u); if (!ok[i] && tot[h] >= 2 && bad[h] === tot[h]) ok[i] = true; });
+    const K = E.filter((x, i) => ok[i]);
+    if (!K.length) { line.textContent = '🩺 Impossible de vérifier ces liens depuis notre serveur : ils sont tous gardés.'; return E; }
+    return K;
   }
 
   // ===== Playlist en cours : chaque nouveau lien s'ajoute à la même playlist =====
