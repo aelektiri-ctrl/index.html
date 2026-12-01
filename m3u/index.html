@@ -349,7 +349,9 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     $('out').value = fmtOut(sess.E, $('fmt').value); $('nb').textContent = sess.E.length; $('res').style.display = 'block';
     const A = H.get().filter(x => x.src !== sess.src); A.unshift(cur); A.slice(20).forEach(x => IDB.del('h:' + x.src).catch(() => {}));
     try { await IDB.set('h:' + sess.src, m); } catch (e) {} H.set(A.slice(0, 20)); hist();
-    const t = '+' + added + ' liens' + (bad ? ' (' + bad + ' en panne retirés)' : '') + ' · playlist : ' + sess.E.length + ' liens';
+    // envoi automatique : la source part tout de suite dans Res·CUE (Télé, Films, Radio)
+    await toRescue(cur, true);
+    const t = '+' + added + ' liens' + (bad ? ' (' + bad + ' en panne retirés)' : '') + ' · installés dans Res·CUE';
     log('Terminé : ' + t, 'ok'); toast('✅ ' + t);
     $('url').value = ''; $('one').focus();
   }
@@ -377,7 +379,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     try { if (navigator.canShare && navigator.canShare({files: [f]})) { await navigator.share({files: [f], title: p.n}); return; } } catch (e) { if (e.name === 'AbortError') return; }
     download(p);
   }
-  async function toRescue(p) {
+  async function toRescue(p, auto) {
     p = await full(p); const n = (p.m3u.match(/#EXTINF/g) || []).length;
     if (!n) { toast('Cette playlist est vide'); return; }
     const key = 'p:' + p.src;
@@ -386,7 +388,9 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
       const e = {n: '🧲 ' + p.n, gen: 1, src: p.src, idb: key, c: n}; i >= 0 ? A[i] = e : A.push(e);
       localStorage.setItem('rcMyM3U', JSON.stringify(A));
       if (!(JSON.parse(localStorage.getItem('rcMyM3U') || '[]').some(x => x.idb === key))) throw 0;
-      toast('✅ ' + n + ' chaînes envoyées · Res·CUE › 📺 Télé › Mes listes › « 🧲 ' + p.n + ' »'); } catch (e) { toast('⚠️ Envoi impossible : mémoire pleine'); }
+      try { await IDB.del('tvlib'); } catch (e) {}
+      $('rc').textContent = '✅ Déjà dans Res·CUE';
+      if (!auto) toast('✅ ' + n + ' liens dans Res·CUE'); else log('✅ Installé dans Res·CUE : ' + n + ' liens, rangés par pays et par thème (Télé, Films, Radio)', 'ok'); } catch (e) { toast('⚠️ Envoi impossible : mémoire pleine'); }
   }
   function hist() {
     const A = H.get(); const el = $('hist'); el.innerHTML = '';
@@ -495,7 +499,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   let hls = null, curP = null;
   const loadHls = () => new Promise(r => { if (window.Hls) return r(window.Hls); const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js'; sc.onload = () => r(window.Hls); sc.onerror = () => r(null); document.head.appendChild(sc); });
   async function play(x) {
-    curP = x; const v = $('pv'); $('plw').style.display = 'block'; $('pn').textContent = x.n; $('pmsg').textContent = '';
+    curP = x; if (!x._app) { location.href = 'intent:' + x.u + '#Intent;package=org.videolan.vlc;type=' + (x.c === 'radio' || x.c === 'music' ? 'audio/*' : 'video/*') + ';S.title=' + encodeURIComponent(x.n) + ';end'; return; } const v = $('pv'); $('plw').style.display = 'block'; $('pn').textContent = x.n; $('pmsg').textContent = '';
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     v.removeAttribute('src'); v.load();
     $('plw').scrollIntoView({behavior: 'smooth'});
@@ -514,7 +518,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   $('cats').onclick = ev => { const b = ev.target.closest('[data-k]'); if (!b) return; lc = b.dataset.k; libShow(); };
   let lt; $('lq').oninput = () => { clearTimeout(lt); lt = setTimeout(libShow, 250); };
   const libP = () => ({n: 'Ma bibliotheque', E: LIB.get(), m3u: fmtOut(LIB.get(), 'm3u'), src: 'rc-lib'});
-  $('rc').textContent = '📺 Envoyer à Res·CUE';
+  $('rc').textContent = '✅ Déjà dans Res·CUE';
   $('lDl').onclick = () => LIB.get().length ? download(libP()) : toast('Bibliothèque vide');
   $('lSh').onclick = () => LIB.get().length ? share(libP()) : toast('Bibliothèque vide');
   $('lRc').onclick = () => LIB.get().length ? toRescue(libP()) : toast('Bibliothèque vide');
