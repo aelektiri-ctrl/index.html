@@ -413,7 +413,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     ['🧸 Enfants', '[tv] ' + IP + 'categories/kids.m3u'], ['📰 Infos', '[tv] ' + IP + 'categories/news.m3u'], ['🎵 Musique TV', '[tv] ' + IP + 'categories/music.m3u'],
     ['🌿 Documentaires', '[tv] ' + IP + 'categories/documentary.m3u'], ['🎭 Divertissement', '[tv] ' + IP + 'categories/entertainment.m3u'], ['📺 Généralistes', '[tv] ' + IP + 'categories/general.m3u'],
     ['🗣️ Toutes en français', '[tv] ' + IP + 'languages/fra.m3u'],
-    ['🆓 Pluto TV France', '[tv] https://i.mjh.nz/PlutoTV/fr.m3u8'], ['🆓 Samsung TV Plus FR', '[tv] https://i.mjh.nz/SamsungTVPlus/fr.m3u8'], ['🆓 Plex TV', '[tv] https://i.mjh.nz/Plex/all.m3u8'],
+    ['🆓 Free-TV France', '[tv] https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_france.m3u8'], ['🆓 Free-TV USA', '[tv] https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_usa.m3u8'], ['🆓 Free-TV Royaume-Uni', '[tv] https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_uk.m3u8'],
     ['🆓 Free-TV (monde)', '[tv] https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8'],
     ['📻 Radios France', '[radio] ' + RB + 'countrycode=FR'], ['🎤 Hip-hop FR', '[radio] ' + RB + 'tag=hip-hop&countrycode=FR&tagExact=true'], ['🎤 Rap FR', '[radio] ' + RB + 'tag=rap&countrycode=FR&tagExact=true'],
     ['🇺🇸 Hip-hop US', '[radio] ' + RB + 'tag=hip%20hop&countrycode=US&tagExact=true'], ['🔥 Trap', '[radio] ' + RB + 'tag=trap&tagExact=true'],
@@ -441,7 +441,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   const KNOWN = [
     {k: /t[ée]l[ée]|tv|cha[iî]ne|iptv|m3u|sport|info/i, n: 'iptv-org — chaînes publiques du monde entier', u: 'https://github.com/iptv-org/iptv', add: '[tv] ' + IP + 'index.m3u'},
     {k: /t[ée]l[ée]|tv|cha[iî]ne|gratuit|free|m3u/i, n: 'Free-TV/IPTV — chaînes gratuites vérifiées', u: 'https://github.com/Free-TV/IPTV', add: '[tv] https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8'},
-    {k: /pluto|samsung|plex|roku|fast|film|s[ée]rie|t[ée]l[ée]|tv/i, n: 'i.mjh.nz — listes Pluto TV, Samsung TV Plus, Plex, Roku', u: 'https://i.mjh.nz/', add: '[tv] https://i.mjh.nz/PlutoTV/all.m3u8'},
+    {k: /france|fran[cç]ais|t[ée]l[ée]|tv|cha[iî]ne/i, n: 'Free-TV — chaînes françaises gratuites', u: 'https://github.com/Free-TV/IPTV', add: '[tv] https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_france.m3u8'},
     {k: /radio|fm|musique|music|rap|hip|ra[iï]|cha[aâ]bi|jazz|rock|son/i, n: 'Radio Browser — 50 000 radios', u: 'https://www.radio-browser.info/', add: '[radio] ' + RB + 'countrycode=FR'},
     {k: /radio|musique|music|ambient|electro/i, n: 'SomaFM — radios sans pub', u: 'https://somafm.com/listen/', add: '[radio] https://somafm.com/'},
     {k: /film|vid[ée]o|cin[ée]|ancien|classique|movie|documentaire/i, n: 'Internet Archive — films du domaine public', u: 'https://archive.org/details/feature_films', add: 'archive:feature_films'},
