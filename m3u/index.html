@@ -498,8 +498,9 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
   }
   let hls = null, curP = null;
   const loadHls = () => new Promise(r => { if (window.Hls) return r(window.Hls); const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js'; sc.onload = () => r(window.Hls); sc.onerror = () => r(null); document.head.appendChild(sc); });
+  const vlcUrl = (u, n, a) => { let m = String(u || '').trim().match(/^([a-z][a-z0-9+.-]*):\/\/(.*)$/i); if (!m) return String(u || ''); const fb = encodeURIComponent('https://play.google.com/store/apps/details?id=org.videolan.vlc'); return 'intent://' + m[2].replace(/#/g, '%23') + '#Intent;scheme=' + m[1].toLowerCase() + ';package=org.videolan.vlc;action=android.intent.action.VIEW;type=' + (a ? 'audio/*' : 'video/*') + ';S.title=' + encodeURIComponent(n || '') + ';S.browser_fallback_url=' + fb + ';end'; };
   async function play(x) {
-    curP = x; if (!x._app) { location.href = 'intent:' + x.u + '#Intent;package=org.videolan.vlc;type=' + (x.c === 'radio' || x.c === 'music' ? 'audio/*' : 'video/*') + ';S.title=' + encodeURIComponent(x.n) + ';end'; return; } const v = $('pv'); $('plw').style.display = 'block'; $('pn').textContent = x.n; $('pmsg').textContent = '';
+    curP = x; if (!x._app) { location.href = vlcUrl(x.u, x.n, x.c === 'radio' || x.c === 'music'); return; } const v = $('pv'); $('plw').style.display = 'block'; $('pn').textContent = x.n; $('pmsg').textContent = '';
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     v.removeAttribute('src'); v.load();
     $('plw').scrollIntoView({behavior: 'smooth'});
@@ -513,7 +514,7 @@ select{width:100%;background:#0f1a33;color:#e8eefc;border:1px solid #2c4478;bord
     v.play().catch(() => {});
     v.onerror = () => { if (!hls) $('pmsg').textContent = 'Lecture impossible ici (format ou lien). Essaie ▶ VLC.'; };
   }
-  $('pvlc').onclick = () => { if (!curP) return; const u = curP.u; location.href = 'intent:' + u + '#Intent;package=org.videolan.vlc;type=' + (curP.c === 'radio' || curP.c === 'music' ? 'audio/*' : 'video/*') + ';S.title=' + encodeURIComponent(curP.n) + ';end'; };
+  $('pvlc').onclick = () => { if (!curP) return; location.href = vlcUrl(curP.u, curP.n, curP.c === 'radio' || curP.c === 'music'); };
   $('px').onclick = () => { const v = $('pv'); v.pause(); if (hls) { try { hls.destroy(); } catch (e) {} hls = null; } $('plw').style.display = 'none'; };
   $('cats').onclick = ev => { const b = ev.target.closest('[data-k]'); if (!b) return; lc = b.dataset.k; libShow(); };
   let lt; $('lq').oninput = () => { clearTimeout(lt); lt = setTimeout(libShow, 250); };
